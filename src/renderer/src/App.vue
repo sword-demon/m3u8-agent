@@ -26,6 +26,7 @@ import {
   type KeyOverride,
   type TranscodeMode
 } from '@shared/types'
+import { DEFAULT_SETTINGS } from '@shared/settings'
 import AppHeader from '@/components/AppHeader.vue'
 import DownloadBar from '@/components/DownloadBar.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -42,14 +43,6 @@ import TabsRoot from '@/components/ui/TabsRoot.vue'
 import TabsTrigger from '@/components/ui/TabsTrigger.vue'
 import UrlComposer from '@/components/UrlComposer.vue'
 import { pushToast } from '@/composables/useToast'
-
-const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'system',
-  networkMode: 'system',
-  concurrency: 8,
-  outputDir: '',
-  listDensity: 'comfortable'
-}
 
 const version = ref('')
 const settings = ref<AppSettings>({ ...DEFAULT_SETTINGS })
@@ -162,6 +155,12 @@ async function inspect(): Promise<void> {
   }
 }
 
+function applySelection(summary: InspectResult): void {
+  result.value = summary
+  clearSegmentProgress()
+  download.value = idleDownloadSnapshot()
+}
+
 async function changeVariant(variantId: string): Promise<void> {
   if (!result.value || switching.value) {
     return
@@ -173,9 +172,7 @@ async function changeVariant(variantId: string): Promise<void> {
       variantId,
       audioId: result.value.selectedAudioId ?? undefined
     })
-    result.value = summary
-    clearSegmentProgress()
-    download.value = idleDownloadSnapshot()
+    applySelection(summary)
     pushToast('Variant 已切换', {
       description: '切片列表与下载选择已更新',
       variant: 'success'
@@ -201,9 +198,7 @@ async function changeAudio(audioId: string): Promise<void> {
       variantId: result.value.selectedVariantId ?? undefined,
       audioId
     })
-    result.value = summary
-    clearSegmentProgress()
-    download.value = idleDownloadSnapshot()
+    applySelection(summary)
     pushToast('音频轨已切换', {
       description: '下载将合并新的音频 rendition',
       variant: 'success'
@@ -284,13 +279,7 @@ async function saveSettings(patch: Partial<AppSettings>): Promise<void> {
 }
 
 async function resetSettings(): Promise<void> {
-  await saveSettings({
-    theme: 'system',
-    networkMode: 'system',
-    concurrency: 8,
-    outputDir: '',
-    listDensity: 'comfortable'
-  })
+  await saveSettings({ ...DEFAULT_SETTINGS })
   showSettings.value = false
 }
 

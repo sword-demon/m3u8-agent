@@ -106,12 +106,12 @@ function segmentAt(index: number): SegmentInfo | undefined {
   return filteredSegments.value[index]
 }
 
-function statusFor(index: number): {
+function statusAt(rowIndex: number): {
   label: string
   tone: 'outline' | 'default' | 'success' | 'destructive'
   icon: typeof Clock3
 } {
-  const state = props.progress[index]
+  const state = props.progress[segmentAt(rowIndex)?.index ?? -1]
   if (!state) {
     return { label: '待下载', tone: 'outline', icon: Clock3 }
   }
@@ -239,19 +239,17 @@ function rangeLabel(segment: SegmentInfo): string {
           </span>
           <span class="flex justify-end">
             <Badge
-              :variant="statusFor(segmentAt(row.index)?.index ?? -1).tone"
+              :variant="statusAt(row.index).tone"
               class="gap-1 whitespace-nowrap px-2 py-0.5 text-[9px]"
             >
               <component
-                :is="statusFor(segmentAt(row.index)?.index ?? -1).icon"
+                :is="statusAt(row.index).icon"
                 class="h-2.5 w-2.5"
                 :class="{
-                  'animate-spin':
-                    statusFor(segmentAt(row.index)?.index ?? -1).label ===
-                    '下载中'
+                  'animate-spin': statusAt(row.index).label === '下载中'
                 }"
               />
-              {{ statusFor(segmentAt(row.index)?.index ?? -1).label }}
+              {{ statusAt(row.index).label }}
             </Badge>
           </span>
         </button>

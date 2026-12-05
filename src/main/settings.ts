@@ -1,20 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app } from 'electron'
+import { DEFAULT_SETTINGS } from '@shared/settings'
 import type {
   AppSettings,
   ListDensity,
   NetworkMode,
   ThemePreference
 } from '@shared/types'
-
-const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'system',
-  networkMode: 'system',
-  concurrency: 8,
-  outputDir: '',
-  listDensity: 'comfortable'
-}
 
 let loaded: AppSettings | null = null
 
@@ -83,10 +76,8 @@ export function getSettings(): AppSettings {
 
   let persisted: Partial<AppSettings> = {}
   try {
-    const file = settingsPath()
-    if (existsSync(file)) {
-      persisted = JSON.parse(readFileSync(file, 'utf8')) as Partial<AppSettings>
-    }
+    const raw = readFileSync(settingsPath(), 'utf8')
+    persisted = JSON.parse(raw) as Partial<AppSettings>
   } catch {
     persisted = {}
   }

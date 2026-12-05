@@ -14,6 +14,7 @@ import type {
   NetworkMode,
   ThemePreference
 } from '@shared/types'
+import { CONCURRENCY_OPTIONS } from '@shared/settings'
 import Badge from './ui/Badge.vue'
 import Button from './ui/Button.vue'
 import Label from './ui/Label.vue'
@@ -94,7 +95,7 @@ function save(): void {
             v-model.number="draft.concurrency"
             class="mt-1.5 h-9 w-full rounded-lg border border-input bg-background/70 px-2.5 text-xs outline-none focus:border-primary/50"
           >
-            <option v-for="item in [2, 4, 6, 8, 12, 16, 24, 32]" :key="item" :value="item">
+            <option v-for="item in CONCURRENCY_OPTIONS" :key="item" :value="item">
               {{ item }} 路
             </option>
           </select>

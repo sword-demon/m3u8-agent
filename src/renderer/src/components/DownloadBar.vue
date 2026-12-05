@@ -22,6 +22,7 @@ import type {
   TranscodeMode
 } from '@shared/types'
 import { defaultFileName } from '@shared/filename'
+import { CONCURRENCY_OPTIONS } from '@shared/settings'
 import { audioOptionsForVariant } from '@shared/selection'
 import { pushToast } from '@/composables/useToast'
 import {
@@ -31,6 +32,7 @@ import {
   formatResolution,
   formatSpeed
 } from '@/lib/format'
+import { selectedVariantOf } from '@/lib/result'
 import Badge from './ui/Badge.vue'
 import Button from './ui/Button.vue'
 import Input from './ui/Input.vue'
@@ -68,11 +70,7 @@ const concurrency = ref(props.settings.concurrency)
 const transcodeMode = ref<TranscodeMode>('remux')
 const lastDirectory = ref(props.settings.outputDir)
 
-const selectedVariant = computed(() =>
-  props.result.variants.find(
-    (variant) => variant.id === props.result.selectedVariantId
-  )
-)
+const selectedVariant = computed(() => selectedVariantOf(props.result))
 
 const audioOptions = computed(() =>
   audioOptionsForVariant(selectedVariant.value, props.result.audioRenditions)
@@ -306,7 +304,7 @@ async function chooseAndStart(): Promise<void> {
                 :disabled="hasActiveJob"
                 @change="updateConcurrency(($event.target as HTMLSelectElement).value)"
               >
-                <option v-for="item in [2, 4, 6, 8, 12, 16, 24, 32]" :key="item" :value="item">
+                <option v-for="item in CONCURRENCY_OPTIONS" :key="item" :value="item">
                   {{ item }} 路
                 </option>
               </select>

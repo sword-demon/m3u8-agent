@@ -28,6 +28,7 @@ import {
   shortUrl
 } from '@/lib/format'
 import { createElectronHlsLoader } from '@/lib/hls-loader'
+import { selectedAudioOf, selectedVariantOf } from '@/lib/result'
 import Badge from './ui/Badge.vue'
 import Button from './ui/Button.vue'
 
@@ -44,17 +45,9 @@ const loading = ref(false)
 const isPlaying = ref(false)
 const localMode = computed(() => Boolean(props.localMediaUrl))
 
-const selectedVariant = computed(() =>
-  props.result.variants.find(
-    (variant) => variant.id === props.result.selectedVariantId
-  )
-)
+const selectedVariant = computed(() => selectedVariantOf(props.result))
 
-const selectedAudio = computed(() =>
-  props.result.audioRenditions.find(
-    (audio) => audio.id === props.result.selectedAudioId
-  )
-)
+const selectedAudio = computed(() => selectedAudioOf(props.result))
 
 onMounted(() => {
   load()

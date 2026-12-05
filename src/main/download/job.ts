@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createDecipheriv, randomUUID } from 'node:crypto'
 import {
   mkdir,
   rename,
@@ -7,7 +7,6 @@ import {
   unlink,
   writeFile
 } from 'node:fs/promises'
-import { createDecipheriv } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import {
@@ -695,7 +694,7 @@ function addScopeTasks(
         lastMapKey = mapKey
         const outputPath = join(
           tempDir,
-          scope === 'video' ? 'video' : 'audio',
+          scope,
           `${String(counter).padStart(6, '0')}-init.bin`
         )
         tasks.push({
@@ -714,7 +713,7 @@ function addScopeTasks(
 
     const outputPath = join(
       tempDir,
-      scope === 'video' ? 'video' : 'audio',
+      scope,
       `${String(counter).padStart(6, '0')}.bin`
     )
     tasks.push({

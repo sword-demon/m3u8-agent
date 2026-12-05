@@ -52,7 +52,6 @@ export function registerIpcHandlers(): void {
     async (_event, request: SelectMediaRequest) => {
       const session = getSession(request.sessionId)
       const result = await session.selectMedia(request)
-      setSession(session)
       return result
     }
   )
@@ -62,7 +61,6 @@ export function registerIpcHandlers(): void {
     async (_event, request: SetKeyOverridesRequest) => {
       const session = getSession(request.sessionId)
       const result = await session.setKeyOverrides(request)
-      setSession(session)
       return result
     }
   )
@@ -143,24 +141,22 @@ export function registerIpcHandlers(): void {
   )
 
   ipcMain.handle('shell:open-path', async (_event, path: string) => {
-    if (!path) {
-      throw new Error('路径为空')
-    }
-    await shell.openPath(path)
+    await shell.openPath(requirePath(path))
   })
 
   ipcMain.handle('shell:reveal-path', (_event, path: string) => {
-    if (!path) {
-      throw new Error('路径为空')
-    }
-    shell.showItemInFolder(path)
+    shell.showItemInFolder(requirePath(path))
   })
 
   ipcMain.handle('media:local-url', (_event, path: string) => {
-    if (!path) {
-      throw new Error('路径为空')
-    }
-    return createLocalMediaUrl(path)
+    return createLocalMediaUrl(requirePath(path))
   })
+}
+
+function requirePath(path: string): string {
+  if (!path) {
+    throw new Error('路径为空')
+  }
+  return path
 }
 

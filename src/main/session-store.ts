@@ -15,7 +15,3 @@ export function getSession(sessionId?: string): InspectionSession {
   }
   return currentSession
 }
-
-export function clearSession(): void {
-  currentSession = null
-}
