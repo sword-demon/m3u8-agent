@@ -93,14 +93,12 @@ export function createElectronHlsLoader(
         sessionId,
         url: context.url,
         resourceType: context.type,
-        range:
-          context.rangeStart !== undefined &&
-          context.rangeEnd !== undefined
-            ? {
-                start: context.rangeStart,
-                end: context.rangeEnd
-              }
-            : undefined
+        range: context.rangeEnd
+          ? {
+              start: context.rangeStart ?? 0,
+              end: context.rangeEnd - 1
+            }
+          : undefined
       })
       return {
         data: response.data,
