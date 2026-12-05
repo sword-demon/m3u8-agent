@@ -1,0 +1,118 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 220 20% 97%;
+    --foreground: 224 24% 10%;
+    --card: 0 0% 100%;
+    --card-foreground: 224 24% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 224 24% 10%;
+    --primary: 174 72% 33%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 18% 93%;
+    --secondary-foreground: 224 18% 18%;
+    --muted: 220 16% 94%;
+    --muted-foreground: 220 9% 42%;
+    --accent: 174 48% 92%;
+    --accent-foreground: 174 72% 22%;
+    --destructive: 0 70% 48%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 14% 86%;
+    --input: 220 14% 86%;
+    --ring: 174 72% 33%;
+    --success: 152 60% 38%;
+    --success-foreground: 0 0% 100%;
+    --radius: 0.8rem;
+  }
+
+  .dark {
+    --background: 224 25% 7%;
+    --foreground: 210 20% 96%;
+    --card: 224 22% 10%;
+    --card-foreground: 210 20% 96%;
+    --popover: 224 22% 10%;
+    --popover-foreground: 210 20% 96%;
+    --primary: 172 66% 45%;
+    --primary-foreground: 224 30% 8%;
+    --secondary: 224 16% 16%;
+    --secondary-foreground: 210 20% 92%;
+    --muted: 224 16% 15%;
+    --muted-foreground: 218 12% 62%;
+    --accent: 174 30% 18%;
+    --accent-foreground: 172 66% 72%;
+    --destructive: 0 64% 48%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 224 14% 20%;
+    --input: 224 14% 20%;
+    --ring: 172 66% 45%;
+    --success: 152 52% 44%;
+    --success-foreground: 224 30% 8%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings:
+      'cv02' 1,
+      'cv03' 1,
+      'cv04' 1,
+      'cv11' 1;
+    overflow: hidden;
+  }
+
+  ::selection {
+    @apply bg-primary/25;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    @apply rounded-full border-4 border-transparent bg-muted-foreground/25 bg-clip-padding;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@layer utilities {
+  .drag-region {
+    -webkit-app-region: drag;
+  }
+
+  .no-drag {
+    -webkit-app-region: no-drag;
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .glass-panel {
+    background: color-mix(in srgb, hsl(var(--card)) 88%, transparent);
+    backdrop-filter: blur(18px);
+  }
+
+  .grid-fade {
+    background-image:
+      linear-gradient(to right, hsl(var(--border) / 0.32) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(var(--border) / 0.32) 1px, transparent 1px);
+    background-size: 34px 34px;
+    mask-image: linear-gradient(to bottom, black, transparent 78%);
+  }
+}

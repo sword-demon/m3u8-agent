@@ -1,0 +1,38 @@
+appId: com.m3u8agent.app
+productName: M3U8 Agent
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+extraResources:
+  - from: resources/ffmpeg
+    to: ffmpeg
+    filter:
+      - "**/*"
+asar: true
+afterPack: scripts/after-pack.cjs
+mac:
+  category: public.app-category.utilities
+  target:
+    - target: dmg
+      arch:
+        - arm64
+  artifactName: ${productName}-${version}-${arch}.${ext}
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  identity: null
+dmg:
+  title: ${productName} ${version}
+  window:
+    width: 560
+    height: 380
+  contents:
+    - x: 180
+      y: 190
+      type: file
+    - x: 380
+      y: 190
+      type: link
+      path: /Applications

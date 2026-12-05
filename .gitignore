@@ -1,0 +1,27 @@
+# dependencies
+node_modules
+
+# build output
+out
+dist
+release
+*.tsbuildinfo
+
+# test
+coverage
+
+# caches
+.vite
+.vitest
+.eslintcache
+
+# logs
+*.log
+
+# env
+.env
+.env.*
+!.env.example
+
+# OS
+.DS_Store

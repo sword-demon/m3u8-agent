@@ -1,0 +1,39 @@
+import type {
+  AppSettings,
+  ChooseSavePathRequest,
+  ChooseSavePathResult,
+  DownloadEvent,
+  DownloadSnapshot,
+  FetchResourceRequest,
+  FetchResourceResponse,
+  FfmpegStatus,
+  InspectRequest,
+  InspectResult,
+  SelectMediaRequest,
+  SetKeyOverridesRequest,
+  StartDownloadRequest
+} from './types'
+
+export interface M3U8AgentApi {
+  getVersion: () => Promise<string>
+  inspect: (request: InspectRequest) => Promise<InspectResult>
+  selectMedia: (request: SelectMediaRequest) => Promise<InspectResult>
+  setKeyOverrides: (request: SetKeyOverridesRequest) => Promise<InspectResult>
+  hlsFetch: (request: FetchResourceRequest) => Promise<FetchResourceResponse>
+  chooseSavePath: (
+    request: ChooseSavePathRequest
+  ) => Promise<ChooseSavePathResult>
+  startDownload: (request: StartDownloadRequest) => Promise<DownloadSnapshot>
+  pauseDownload: () => Promise<DownloadSnapshot>
+  resumeDownload: () => Promise<DownloadSnapshot>
+  cancelDownload: () => Promise<DownloadSnapshot>
+  retryDownload: () => Promise<DownloadSnapshot>
+  getDownloadSnapshot: () => Promise<DownloadSnapshot>
+  onDownloadEvent: (listener: (event: DownloadEvent) => void) => () => void
+  getSettings: () => Promise<AppSettings>
+  updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
+  getFfmpegStatus: () => Promise<FfmpegStatus>
+  openPath: (path: string) => Promise<void>
+  revealPath: (path: string) => Promise<void>
+  getLocalMediaUrl: (path: string) => Promise<string>
+}
