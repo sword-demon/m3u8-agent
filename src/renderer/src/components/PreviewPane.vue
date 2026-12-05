@@ -145,10 +145,6 @@ async function play(): Promise<void> {
   }
 }
 
-function reload(): void {
-  load()
-}
-
 function hlsErrorMessage(details: string, reason?: string): string {
   const messages: Record<string, string> = {
     manifestLoadError: '清单加载失败，请检查 URL、请求头或跨域限制',
@@ -198,7 +194,7 @@ function hlsErrorMessage(details: string, reason?: string): string {
             size="icon"
             class="h-8 w-8"
             aria-label="重新加载预览"
-            @click="reload"
+            @click="load"
           >
             <RefreshCw class="h-3.5 w-3.5" />
           </Button>
@@ -250,7 +246,7 @@ function hlsErrorMessage(details: string, reason?: string): string {
               variant="outline"
               size="sm"
               class="mt-3 border-white/20 bg-white/5 text-white hover:bg-white/10"
-              @click="reload"
+              @click="load"
             >
               <RefreshCw class="h-3.5 w-3.5" />
               重试

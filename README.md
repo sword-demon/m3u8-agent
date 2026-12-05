@@ -7,12 +7,13 @@
 - 输入 master 或 media playlist URL，解析 Variant、独立 Audio Rendition、Media Playlist、切片、时长和容器。
 - 解析 `EXT-X-KEY` 的 Key URI、`AES-128`、`Content Key`（hex/base64）、显式 IV 与按 `EXT-X-MEDIA-SEQUENCE` 推导的 `Effective IV`。
 - 支持多 Key 轮换、`EXT-X-BYTERANGE`、`EXT-X-MAP`、`EXT-X-DISCONTINUITY`、TS 与 fMP4。
-- 使用 hls.js 远端预览。清单、密钥和切片请求都经主进程网络桥，支持 Referer、User-Agent、Cookie、Authorization。网络模式可选系统代理或直连。
+- 使用 hls.js 远端预览。清单、密钥和切片请求都经主进程网络桥，支持 Referer、User-Agent、Cookie、Authorization。网络模式可选系统代理或直连。预览地址就是解析后的最终 URL。
 - 展示可搜索、可展开、虚拟滚动的切片表，以及密钥卡片和手动 Key/IV 覆盖。密钥默认遮罩，复制由用户显式触发。
 - 可切换 Variant，并把带独立 URL 的 Audio Rendition 与视频一起下载、合并进同一个 MP4。
 - 应用自管并发下载：默认 8 路、可调 1–32，支持暂停/继续、取消、失败重试、逐切片状态和磁盘不足暂停。同一时间只有一个前台任务。
 - 本地 ffmpeg 导出 MP4：默认快速封装（`-c copy`），另提供 VideoToolbox H.264 + AAC 兼容转码。
 - 下载完成后可在应用内播放本地 MP4（`m3u8-media://`），或打开文件、在 Finder 中显示。
+- 独立音轨只提供当前 Variant 的 `AUDIO` group 中带 URL 的选项。界面和下载使用同一套选择规则。
 
 ## 边界
 

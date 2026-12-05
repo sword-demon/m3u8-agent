@@ -14,18 +14,18 @@ import {
   ref,
   watch
 } from 'vue'
-import type {
-  AppSettings,
-  DownloadEvent,
-  DownloadSegmentState,
-  DownloadSnapshot,
-  FfmpegStatus,
-  HeaderInput,
-  InspectResult,
-  KeyOverride,
-  TranscodeMode
+import {
+  idleDownloadSnapshot,
+  type AppSettings,
+  type DownloadEvent,
+  type DownloadSegmentState,
+  type DownloadSnapshot,
+  type FfmpegStatus,
+  type HeaderInput,
+  type InspectResult,
+  type KeyOverride,
+  type TranscodeMode
 } from '@shared/types'
-import { idleDownloadSnapshot } from '@shared/types'
 import AppHeader from '@/components/AppHeader.vue'
 import DownloadBar from '@/components/DownloadBar.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -311,9 +311,11 @@ async function startDownload(payload: {
       transcodeMode: payload.transcodeMode
     })
     download.value = snapshot
-    settings.value = await window.api.updateSettings({
-      concurrency: payload.concurrency
-    })
+    if (payload.concurrency !== settings.value.concurrency) {
+      settings.value = await window.api.updateSettings({
+        concurrency: payload.concurrency
+      })
+    }
   } catch (error) {
     pushToast('无法开始下载', {
       description: cleanError(error),
@@ -344,13 +346,6 @@ async function openOutput(): Promise<void> {
     return
   }
   await window.api.openPath(download.value.outputPath)
-}
-
-async function revealOutput(): Promise<void> {
-  if (!download.value.outputPath) {
-    return
-  }
-  await window.api.revealPath(download.value.outputPath)
 }
 
 async function playLocal(): Promise<void> {
@@ -540,7 +535,6 @@ function cleanError(error: unknown): string {
           @cancel="cancelDownload"
           @retry="retryDownload"
           @open="openOutput"
-          @reveal="revealOutput"
           @play-local="playLocal"
           @open-settings="showSettings = true"
         />

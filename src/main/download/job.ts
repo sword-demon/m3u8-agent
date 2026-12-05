@@ -10,14 +10,19 @@ import {
 import { createDecipheriv } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { app } from 'electron'
-import type {
-  DownloadEvent,
-  DownloadSnapshot,
-  DownloadSegmentState,
-  SegmentInfo,
-  StartDownloadRequest,
-  TranscodeMode
+import {
+  idleDownloadSnapshot,
+  type DownloadEvent,
+  type DownloadSnapshot,
+  type DownloadSegmentState,
+  type SegmentInfo,
+  type StartDownloadRequest
 } from '@shared/types'
+import {
+  reduceDownloadState,
+  type DownloadState,
+  type DownloadTransition
+} from './state'
 import type { InspectionSession } from '../hls/session'
 import {
   fetchResource,
@@ -32,7 +37,6 @@ type Scope = 'video' | 'audio'
 interface DownloadTask {
   id: string
   scope: Scope
-  kind: 'init' | 'segment'
   url: string
   range?: { start: number; end: number }
   keyUri?: string
@@ -65,11 +69,11 @@ export class DownloadJob {
   private readonly tempDir = join(downloadTempRoot(), this.id)
   private readonly emit: (event: DownloadEvent) => void
   private controller: AbortController | null = null
-  private status: DownloadSnapshot['status'] = 'idle'
-  private message = '等待开始'
-  private error: string | undefined
-  private paused = false
-  private cancelled = false
+  private state: DownloadState = {
+    status: 'idle',
+    message: '等待开始'
+  }
+  private stopRequested = false
   private running = false
   private tasks: DownloadTask[] = []
   private pendingTasks: DownloadTask[] = []
@@ -80,7 +84,6 @@ export class DownloadJob {
   private completedSegments = 0
   private failedSegments = 0
   private bytesDownloaded = 0
-  private totalBytes = 0
   private readonly startedAt = Date.now()
   private updatedAt = Date.now()
   private lastProgressAt = 0
@@ -100,9 +103,9 @@ export class DownloadJob {
     const total = this.tasks.length
     const completed = this.completedSegments
     const percent =
-      this.status === 'completed'
+      this.state.status === 'completed'
         ? 100
-        : this.status === 'finalizing'
+        : this.state.status === 'finalizing'
           ? 95 + Math.round(this.finalizingFraction * 4)
           : total > 0
             ? Math.min(94, Math.round((completed / total) * 90))
@@ -114,38 +117,38 @@ export class DownloadJob {
 
     return {
       jobId: this.id,
-      status: this.status,
-      message: this.message,
+      status: this.state.status,
+      message: this.state.message,
       totalSegments: total,
       completedSegments: completed,
       failedSegments: this.failedSegments,
       bytesDownloaded: this.bytesDownloaded,
       speedBytesPerSecond:
-        this.status === 'downloading'
+        this.state.status === 'downloading'
           ? Math.round(this.bytesDownloaded / elapsedSeconds)
           : 0,
       percent,
       outputPath: this.request.outputPath,
-      error: this.error,
+      error: this.state.error,
       startedAt: this.startedAt,
       updatedAt: this.updatedAt,
-      canPause: this.status === 'downloading',
-      canResume: this.status === 'paused',
+      canPause: this.state.status === 'downloading',
+      canResume: this.state.status === 'paused',
       canCancel:
-        this.status === 'preparing' ||
-        this.status === 'downloading' ||
-        this.status === 'paused' ||
-        this.status === 'finalizing',
-      canRetry: this.status === 'failed'
+        this.state.status === 'preparing' ||
+        this.state.status === 'downloading' ||
+        this.state.status === 'paused' ||
+        this.state.status === 'finalizing',
+      canRetry: this.state.status === 'failed'
     }
   }
 
   isActive(): boolean {
     return (
-      this.status === 'preparing' ||
-      this.status === 'downloading' ||
-      this.status === 'paused' ||
-      this.status === 'finalizing'
+      this.state.status === 'preparing' ||
+      this.state.status === 'downloading' ||
+      this.state.status === 'paused' ||
+      this.state.status === 'finalizing'
     )
   }
 
@@ -153,73 +156,72 @@ export class DownloadJob {
     if (this.running) {
       return this.getSnapshot()
     }
-    this.cancelled = false
-    this.paused = false
-    this.error = undefined
-    this.status = 'preparing'
-    this.message = '准备下载任务'
-    this.emitNow()
+    this.stopRequested = false
+    this.transition({ type: 'prepare', message: '准备下载任务' })
     await this.runAttempt()
     return this.getSnapshot()
   }
 
   async pause(): Promise<DownloadSnapshot> {
-    if (this.status !== 'downloading') {
+    if (this.state.status !== 'downloading') {
       return this.getSnapshot()
     }
-    this.paused = true
-    this.message = '等待在途切片完成'
-    this.emitNow()
+    this.stopRequested = true
+    this.transition({ type: 'pause', message: '等待在途切片完成' })
     while (this.running) {
       await sleep(40)
     }
-    const finalStatus = this.getSnapshot().status
-    if (!this.cancelled && finalStatus !== 'failed') {
-      this.status = 'paused'
-      this.message = '已暂停'
-      this.emitNow()
-    }
+    this.transition({ type: 'pause', message: '已暂停' })
     return this.getSnapshot()
   }
 
   async resume(): Promise<DownloadSnapshot> {
-    if (this.status !== 'paused') {
+    if (this.state.status !== 'paused') {
       return this.getSnapshot()
     }
-    this.paused = false
-    this.error = undefined
-    this.status = 'preparing'
-    this.message = '继续下载'
-    this.emitNow()
+    this.stopRequested = false
+    this.transition({ type: 'prepare', message: '继续下载' })
     await this.runAttempt()
     return this.getSnapshot()
   }
 
   async cancel(): Promise<DownloadSnapshot> {
-    this.cancelled = true
-    this.paused = false
+    this.stopRequested = true
     this.controller?.abort()
-    this.status = 'cancelled'
-    this.message = '已取消'
-    this.error = undefined
+    this.transition({ type: 'cancel' })
     await this.removeTempDirectory()
     await this.removePartFile()
-    this.emitNow()
     return this.getSnapshot()
   }
 
   async retry(): Promise<DownloadSnapshot> {
-    if (this.status !== 'failed') {
+    if (this.state.status !== 'failed') {
       return this.getSnapshot()
     }
-    this.cancelled = false
-    this.paused = false
-    this.error = undefined
-    this.status = 'preparing'
-    this.message = '重试下载'
-    this.emitNow()
+    this.stopRequested = false
+    this.transition({ type: 'prepare', message: '重试下载' })
     await this.runAttempt()
     return this.getSnapshot()
+  }
+
+  private transition(
+    event: DownloadTransition,
+    options: { throttle?: boolean } = {}
+  ): void {
+    const next = reduceDownloadState(this.state, event)
+    if (
+      next.status === this.state.status &&
+      next.message === this.state.message &&
+      next.error === this.state.error
+    ) {
+      return
+    }
+    this.state = next
+    if (options.throttle) {
+      this.emitThrottled()
+      return
+    }
+    this.emitNow()
   }
 
   private async runAttempt(): Promise<void> {
@@ -241,7 +243,6 @@ export class DownloadJob {
       this.videoFiles = taskSet.videoFiles
       this.audioFiles = taskSet.audioFiles
       this.pendingTasks = []
-      this.totalBytes = 0
 
       for (const task of this.tasks) {
         const size = await fileSize(task.outputPath)
@@ -252,20 +253,20 @@ export class DownloadJob {
           this.pendingTasks.push(task)
         }
       }
-      this.totalBytes = this.bytesDownloaded
 
-      if (this.cancelled) {
+      if (this.stopRequested) {
         return
       }
 
       if (this.completedSegments < this.tasks.length) {
-        this.status = 'downloading'
-        this.message = `下载切片 0 / ${this.tasks.length}`
-        this.emitNow()
-        await this.runPool(taskSet)
+        this.transition({
+          type: 'download',
+          message: `下载切片 ${this.completedSegments} / ${this.tasks.length}`
+        })
+        await this.runPool()
       }
 
-      if (this.cancelled || this.paused) {
+      if (this.stopRequested || this.state.status === 'paused') {
         return
       }
       if (this.failedSegments > 0) {
@@ -274,29 +275,22 @@ export class DownloadJob {
 
       await this.finalize(taskSet)
     } catch (error) {
-      if (
-        this.cancelled ||
-        this.controller?.signal.aborted
-      ) {
-        this.status = 'cancelled'
-        this.message = '已取消'
-        await this.removeTempDirectory()
+      if (this.state.status === 'cancelled') {
         return
       }
-
+      if (this.stopRequested) {
+        this.transition({ type: 'pause', message: '已暂停' })
+        return
+      }
       if (isNoSpaceError(error)) {
-        this.status = 'paused'
-        this.paused = true
-        this.message = '磁盘空间不足，清理空间后可继续'
-        this.error = toErrorMessage(error)
-        this.emitNow()
+        this.transition({
+          type: 'no-space',
+          error: toErrorMessage(error)
+        })
         return
       }
 
-      this.status = 'failed'
-      this.message = '下载失败'
-      this.error = toErrorMessage(error)
-      this.emitNow()
+      this.transition({ type: 'fail', error: toErrorMessage(error) })
     } finally {
       this.running = false
       this.updatedAt = Date.now()
@@ -304,7 +298,7 @@ export class DownloadJob {
     }
   }
 
-  private async runPool(taskSet: TaskSet): Promise<void> {
+  private async runPool(): Promise<void> {
     const signal = this.controller?.signal
     if (!signal) {
       throw new Error('下载任务未初始化')
@@ -328,15 +322,12 @@ export class DownloadJob {
         if (settled) {
           return
         }
-        if (this.cancelled) {
+        if (this.state.status === 'cancelled') {
           finish(createAbortError())
           return
         }
-        if (this.paused) {
+        if (this.stopRequested) {
           if (this.activeTasks === 0) {
-            this.status = 'paused'
-            this.message = '已暂停'
-            this.emitNow()
             finish()
           }
           return
@@ -350,18 +341,26 @@ export class DownloadJob {
           this.nextTaskIndex += 1
           this.activeTasks += 1
 
-          void this.runTask(task, signal, taskSet)
+          void this.runTask(task, signal)
             .then(() => {
               this.activeTasks -= 1
               this.completedSegments += 1
               this.updatedAt = Date.now()
-              this.message = `下载切片 ${this.completedSegments} / ${this.tasks.length}`
-              this.emitThrottled()
+              this.transition(
+                {
+                  type: 'download',
+                  message: `下载切片 ${this.completedSegments} / ${this.tasks.length}`
+                },
+                { throttle: true }
+              )
               schedule()
             })
             .catch((error) => {
               this.activeTasks -= 1
-              if (this.cancelled || signal.aborted) {
+              if (
+                this.state.status === 'cancelled' ||
+                (signal.aborted && !this.stopRequested)
+              ) {
                 finish(createAbortError())
                 return
               }
@@ -372,20 +371,17 @@ export class DownloadJob {
                 toErrorMessage(error)
               )
               if (isNoSpaceError(error)) {
-                this.paused = true
-                this.status = 'paused'
-                this.message = '磁盘空间不足，清理空间后可继续'
-                this.error = toErrorMessage(error)
-                this.emitNow()
+                this.stopRequested = true
+                this.transition({
+                  type: 'no-space',
+                  error: toErrorMessage(error)
+                })
                 if (this.activeTasks === 0) {
                   finish()
-                } else {
-                  schedule()
                 }
                 return
               }
               this.failedSegments += 1
-              this.error ||= toErrorMessage(error)
               finish(error)
             })
         }
@@ -404,8 +400,7 @@ export class DownloadJob {
 
   private async runTask(
     task: DownloadTask,
-    signal: AbortSignal,
-    taskSet: TaskSet
+    signal: AbortSignal
   ): Promise<void> {
     const existing = await fileSize(task.outputPath)
     if (existing > 0) {
@@ -428,7 +423,6 @@ export class DownloadJob {
     await writeFile(partPath, output, { mode: 0o600 })
     await rename(partPath, task.outputPath)
     this.bytesDownloaded += output.byteLength
-    this.totalBytes += output.byteLength
     this.emitSegment(task, 'done', output.byteLength)
   }
 
@@ -440,7 +434,7 @@ export class DownloadJob {
     let lastError: unknown
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-      if (this.cancelled) {
+      if (this.stopRequested || this.state.status === 'cancelled') {
         throw createAbortError()
       }
       try {
@@ -454,7 +448,7 @@ export class DownloadJob {
         )
       } catch (error) {
         lastError = error
-        if (this.cancelled || signal.aborted) {
+        if (this.stopRequested || signal.aborted) {
           throw createAbortError()
         }
         if (attempt >= maxAttempts || !isTransientError(error)) {
@@ -492,17 +486,13 @@ export class DownloadJob {
       throw new Error('没有可导出的视频切片')
     }
 
-    this.status = 'finalizing'
-    this.message = '合并并封装 MP4'
+    this.transition({ type: 'finalize', message: '合并并封装 MP4' })
     this.finalizingFraction = 0
-    this.emitNow()
 
     const summary = this.session.getSummary()
     const videoExtension =
       summary.container === 'fmp4' ? 'mp4' : 'ts'
     const videoPath = join(this.tempDir, `video.${videoExtension}`)
-    await concatFiles(this.videoFiles, videoPath)
-
     const audioSegments = this.session.getAudioSegments()
     const audioExtension = audioSegments.some((segment) => segment.map)
       ? 'm4a'
@@ -513,9 +503,10 @@ export class DownloadJob {
       this.audioFiles.length > 0
         ? join(this.tempDir, `audio.${audioExtension}`)
         : undefined
-    if (audioPath) {
-      await concatFiles(this.audioFiles, audioPath)
-    }
+    await Promise.all([
+      concatFiles(this.videoFiles, videoPath),
+      audioPath ? concatFiles(this.audioFiles, audioPath) : Promise.resolve()
+    ])
 
     const partPath = outputPartPath(this.request.outputPath)
     await mkdir(dirname(partPath), { recursive: true })
@@ -525,22 +516,25 @@ export class DownloadJob {
       videoPath,
       audioPath,
       outputPath: partPath,
-      mode: this.request.transcodeMode as TranscodeMode,
+      mode: this.request.transcodeMode,
       duration: taskSet.duration,
       signal: this.controller?.signal || new AbortController().signal,
       onProgress: (fraction) => {
         this.finalizingFraction = Math.min(1, Math.max(0, fraction))
-        this.message = `封装 MP4 ${Math.round(this.finalizingFraction * 100)}%`
-        this.emitThrottled()
+        this.transition(
+          {
+            type: 'finalize',
+            message: `封装 MP4 ${Math.round(this.finalizingFraction * 100)}%`
+          },
+          { throttle: true }
+        )
       }
     })
 
     await rename(partPath, this.request.outputPath)
     await this.removeTempDirectory()
-    this.status = 'completed'
-    this.message = '导出完成'
-    this.error = undefined
     this.finalizingFraction = 1
+    this.transition({ type: 'complete' })
     this.completedSegments = this.tasks.length
     this.emitNow()
   }
@@ -647,23 +641,23 @@ export class DownloadManager {
   }
 
   pause(): Promise<DownloadSnapshot> {
-    return this.current?.pause() ?? Promise.resolve(idleSnapshot())
+    return this.current?.pause() ?? Promise.resolve(idleDownloadSnapshot())
   }
 
   resume(): Promise<DownloadSnapshot> {
-    return this.current?.resume() ?? Promise.resolve(idleSnapshot())
+    return this.current?.resume() ?? Promise.resolve(idleDownloadSnapshot())
   }
 
   cancel(): Promise<DownloadSnapshot> {
-    return this.current?.cancel() ?? Promise.resolve(idleSnapshot())
+    return this.current?.cancel() ?? Promise.resolve(idleDownloadSnapshot())
   }
 
   retry(): Promise<DownloadSnapshot> {
-    return this.current?.retry() ?? Promise.resolve(idleSnapshot())
+    return this.current?.retry() ?? Promise.resolve(idleDownloadSnapshot())
   }
 
   snapshot(): DownloadSnapshot {
-    return this.current?.getSnapshot() ?? idleSnapshot()
+    return this.current?.getSnapshot() ?? idleDownloadSnapshot()
   }
 
   hasActiveJob(): boolean {
@@ -707,7 +701,6 @@ function addScopeTasks(
         tasks.push({
           id: `${scope}-init-${counter}`,
           scope,
-          kind: 'init',
           url: segment.map.url,
           range: toRequestRange(segment.map.byteRange),
           keyUri: segment.map.keyUri,
@@ -727,7 +720,6 @@ function addScopeTasks(
     tasks.push({
       id: `${scope}-${segment.index}`,
       scope,
-      kind: 'segment',
       url: segment.url,
       range: toRequestRange(segment.byteRange),
       keyUri: segment.keyUri,
@@ -771,21 +763,3 @@ function createAbortError(): Error {
   return error
 }
 
-function idleSnapshot(): DownloadSnapshot {
-  return {
-    jobId: null,
-    status: 'idle',
-    message: '等待开始',
-    totalSegments: 0,
-    completedSegments: 0,
-    failedSegments: 0,
-    bytesDownloaded: 0,
-    speedBytesPerSecond: 0,
-    percent: 0,
-    updatedAt: Date.now(),
-    canPause: false,
-    canResume: false,
-    canCancel: false,
-    canRetry: false
-  }
-}

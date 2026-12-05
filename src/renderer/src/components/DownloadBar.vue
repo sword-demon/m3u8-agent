@@ -59,7 +59,6 @@ const emit = defineEmits<{
   (event: 'cancel'): void
   (event: 'retry'): void
   (event: 'open'): void
-  (event: 'reveal'): void
   (event: 'play-local'): void
   (event: 'open-settings'): void
 }>()
@@ -80,11 +79,7 @@ const audioOptions = computed(() =>
 )
 
 const isMaster = computed(() => props.result.isMaster)
-const hasActiveJob = computed(() =>
-  ['preparing', 'downloading', 'paused', 'finalizing'].includes(
-    props.snapshot.status
-  )
-)
+const hasActiveJob = computed(() => props.snapshot.canCancel)
 const isCompleted = computed(() => props.snapshot.status === 'completed')
 const isFailed = computed(() => props.snapshot.status === 'failed')
 const canStart = computed(
@@ -150,10 +145,6 @@ watch(
     }
   }
 )
-
-function updateFileName(value: string): void {
-  fileName.value = value
-}
 
 function updateConcurrency(value: string): void {
   const parsed = Number(value)
@@ -300,7 +291,7 @@ async function chooseAndStart(): Promise<void> {
                 :model-value="fileName"
                 class="h-8 text-[11px]"
                 :disabled="hasActiveJob"
-                @update:model-value="updateFileName"
+                @update:model-value="fileName = $event"
               />
             </div>
 

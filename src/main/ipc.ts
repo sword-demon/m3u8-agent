@@ -1,4 +1,4 @@
-import { basename, dirname, join } from 'node:path'
+import { dirname } from 'node:path'
 import {
   app,
   BrowserWindow,
@@ -20,11 +20,8 @@ import type {
   StartDownloadRequest
 } from '@shared/types'
 import { DownloadManager } from './download/job'
-import {
-  availableFilePath,
-  ensureMp4Extension,
-  sanitizeFileName
-} from './download/filename'
+import { ensureMp4Extension, sanitizeFileName } from '@shared/filename'
+import { availableFilePath } from './download/filename'
 import { getFfmpegStatus } from './download/ffmpeg'
 import { createInspection } from './hls/session'
 import { createLocalMediaUrl } from './media-protocol'
@@ -167,14 +164,3 @@ export function registerIpcHandlers(): void {
   })
 }
 
-export function defaultOutputName(title: string): string {
-  return `${sanitizeFileName(title)}.mp4`
-}
-
-export function outputDirectory(): string {
-  return getSettings().outputDir || app.getPath('downloads')
-}
-
-export function suggestedPath(name: string): string {
-  return join(outputDirectory(), ensureMp4Extension(basename(name)))
-}

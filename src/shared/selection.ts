@@ -1,6 +1,6 @@
 import type { AudioRenditionInfo, VariantInfo } from './types'
 
-export function audioOptionsForGroup(
+function audioOptionsForGroup(
   renditions: AudioRenditionInfo[],
   groupId: string | undefined
 ): AudioRenditionInfo[] {

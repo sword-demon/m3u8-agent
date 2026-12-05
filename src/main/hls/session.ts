@@ -255,13 +255,12 @@ export class InspectionSession {
   }
 
   private async buildSummary(): Promise<InspectResult> {
-    const resolvedOverrides = this.overrides
     const videoKeys = this.media.keys.map((key) =>
-      this.toKeyInfo(key, resolvedOverrides.get(key.uri))
+      this.toKeyInfo(key, this.overrides.get(key.uri))
     )
     const audioKeys =
       this.audio?.keys.map((key) =>
-        this.toKeyInfo(key, resolvedOverrides.get(key.uri))
+        this.toKeyInfo(key, this.overrides.get(key.uri))
       ) ?? []
 
     await this.hydrateKeys([...this.media.keys, ...(this.audio?.keys ?? [])])
@@ -368,35 +367,37 @@ export class InspectionSession {
     for (const key of keys) {
       unique.set(key.uri, key)
     }
-    for (const key of unique.values()) {
-      const override = this.overrides.get(key.uri)
-      if (this.keyCache.has(key.uri)) {
-        continue
-      }
-      if (override?.keyHex) {
-        this.keyCache.set(key.uri, Buffer.from(override.keyHex, 'hex'))
-        this.keyErrors.delete(key.uri)
-        continue
-      }
-      try {
-        const bytes = await fetchKeyBytes(
-          key.uri,
-          this.headers,
-          this.networkMode
-        )
-        this.keyCache.set(key.uri, bytes)
-        this.keyErrors.delete(key.uri)
-      } catch (error) {
-        this.keyErrors.set(
-          key.uri,
-          error instanceof HttpError
-            ? `密钥获取失败：${describeHttpError(error)}`
-            : error instanceof Error
-              ? error.message
-              : '密钥获取失败'
-        )
-      }
-    }
+    await Promise.all(
+      Array.from(unique.values()).map(async (key) => {
+        const override = this.overrides.get(key.uri)
+        if (this.keyCache.has(key.uri)) {
+          return
+        }
+        if (override?.keyHex) {
+          this.keyCache.set(key.uri, Buffer.from(override.keyHex, 'hex'))
+          this.keyErrors.delete(key.uri)
+          return
+        }
+        try {
+          const bytes = await fetchKeyBytes(
+            key.uri,
+            this.headers,
+            this.networkMode
+          )
+          this.keyCache.set(key.uri, bytes)
+          this.keyErrors.delete(key.uri)
+        } catch (error) {
+          this.keyErrors.set(
+            key.uri,
+            error instanceof HttpError
+              ? `密钥获取失败：${describeHttpError(error)}`
+              : error instanceof Error
+                ? error.message
+                : '密钥获取失败'
+          )
+        }
+      })
+    )
   }
 
   private assertVod(): void {
@@ -479,27 +480,29 @@ async function loadSelection(input: {
   headers: HeaderInput
   networkMode: NetworkMode
 }): Promise<LoadedSelection> {
-  const media = await fetchMediaPlaylist(
-    input.variant.url,
-    input.headers,
-    input.networkMode,
-    'video',
-    'Variant 地址返回了 master playlist'
-  )
   const rendition = pickAudioRendition(
     input.master.audioRenditions,
     input.variant.audioGroupId,
     input.audioId
   )
-  const audio = rendition?.url
-    ? await fetchMediaPlaylist(
-        rendition.url,
-        input.headers,
-        input.networkMode,
-        'audio',
-        '音频轨地址返回了 master playlist'
-      )
-    : undefined
+  const [media, audio] = await Promise.all([
+    fetchMediaPlaylist(
+      input.variant.url,
+      input.headers,
+      input.networkMode,
+      'video',
+      'Variant 地址返回了 master playlist'
+    ),
+    rendition?.url
+      ? fetchMediaPlaylist(
+          rendition.url,
+          input.headers,
+          input.networkMode,
+          'audio',
+          '音频轨地址返回了 master playlist'
+        )
+      : Promise.resolve(undefined)
+  ])
   return {
     variant: input.variant,
     media,
