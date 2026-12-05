@@ -1,3 +1,11 @@
+## 0.3.0 - 2026-12-06
+
+### Features
+- Add the M3U8 Agent application icon to packaged builds and the DMG
+
+### Fixes
+- Fix the HLS preview failure caused by treating hls.js's default fragment range as a 1-byte Range request
+
 ## 0.2.0 - 2026-12-06
 
 ### Features
