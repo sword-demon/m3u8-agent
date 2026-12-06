@@ -93,3 +93,4 @@ pnpm package:mac
 - [GLOSSARY.md](./GLOSSARY.md)
 - [SECURITY.md](./SECURITY.md)
 - [docs/adr](./docs/adr)
+- [docs/skill-install.md](./docs/skill-install.md)：`m3u8-download` agent skill（按 m3u8 链接解析并下载视频）与各 Agent 安装方式
