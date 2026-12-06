@@ -84,7 +84,12 @@ pnpm package:mac
 
 产物为 `release/M3U8 Agent-0.3.0-arm64.dmg`。`.app` 在 `afterPack` 阶段执行 ad-hoc bundle 签名，未做 Developer ID 公证。通过网络分发 dmg 后，首次打开可能需要右键选择“打开”。这是 v1 的明确边界，不包含自动更新。
 
+## 许可与免责
+
+本项目以 [MIT 许可证](./LICENSE)发布，仅用于学习与研究 HLS 技术；只可用于你有权访问的内容，禁止用于任何非法活动。安全报告方式与完整免责声明见 [SECURITY.md](./SECURITY.md)。
+
 ## 文档
 
 - [GLOSSARY.md](./GLOSSARY.md)
+- [SECURITY.md](./SECURITY.md)
 - [docs/adr](./docs/adr)
