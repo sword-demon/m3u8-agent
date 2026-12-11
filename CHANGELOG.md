@@ -1,4 +1,4 @@
-## 未发布
+## 0.5.0 - 2026-12-12
 
 ### Features
 - Add Windows x64 builds: NSIS installer, portable executable and zip, alongside the existing macOS arm64 dmg

@@ -1,6 +1,6 @@
 # M3U8 Agent
 
-本地 HLS 检查、预览与 MP4 导出客户端，也支持下载 X/Twitter 公开推文中的视频。基于 Electron、Vue 3、TypeScript、Tailwind CSS 和 shadcn-vue 风格组件实现。当前版本 `0.4.0`，支持 macOS arm64 与 Windows x64。
+本地 HLS 检查、预览与 MP4 导出客户端，也支持下载 X/Twitter 公开推文中的视频。基于 Electron、Vue 3、TypeScript、Tailwind CSS 和 shadcn-vue 风格组件实现。当前版本 `0.5.0`，支持 macOS arm64 与 Windows x64。
 
 ## 功能
 

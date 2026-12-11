@@ -1,4 +1,4 @@
-## 未发布
+## 0.5.0 - 2026-12-12
 
 ### 新功能
 - 新增 Windows x64 构建：NSIS 安装包、portable 单文件与 zip，与现有 macOS arm64 dmg 并存
