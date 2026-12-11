@@ -1,4 +1,4 @@
-## 未发布
+## 0.4.0 - 2026-12-12
 
 ### Features
 - Add X/Twitter tweet video downloads: paste a public post link, inspect its videos/GIFs, pick a progressive MP4 variant and download it
