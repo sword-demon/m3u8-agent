@@ -47,15 +47,17 @@ const features = [
         <ShieldCheck class="h-8 w-8" />
       </div>
       <h2 class="mt-5 text-balance text-2xl font-semibold tracking-tight">
-        把 m3u8 链接交给本地解析器
+        把 m3u8 或推文链接交给本地解析器
       </h2>
       <p class="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-        解析清单、检查密钥与 IV、直接播放，或并发下载并封装为 MP4。
+        解析清单、检查密钥与 IV、直接播放，或并发下载并封装为 MP4；
+        也可以粘贴 X/Twitter 公开推文链接，直接下载其中的视频。
         所有处理都在本机完成，不引入账号、云端任务或遥测。
       </p>
       <div class="mt-4 flex flex-wrap justify-center gap-1.5">
         <Badge variant="success">标准 HLS VOD</Badge>
         <Badge variant="outline">无 DRM 绕过</Badge>
+        <Badge variant="outline">X 推文视频</Badge>
         <Badge variant="outline">macOS arm64</Badge>
       </div>
     </div>
@@ -81,7 +83,8 @@ const features = [
     </div>
 
     <p class="relative z-10 mt-8 text-[10px] text-muted-foreground">
-      仅用于你有权访问的内容 · 不支持 SAMPLE-AES / Widevine / FairPlay / 直播
+      仅用于你有权访问的内容 · 推文下载仅限公开、未登录可见的单条视频 · 不支持
+      SAMPLE-AES / Widevine / FairPlay / 直播
     </p>
   </section>
 </template>

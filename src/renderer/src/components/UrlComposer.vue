@@ -57,7 +57,7 @@ async function pasteFromClipboard(): Promise<void> {
           ref="inputRef"
           :value="props.modelValue"
           class="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/65"
-          placeholder="粘贴 m3u8 链接，例如 https://example.com/master.m3u8"
+          placeholder="粘贴 m3u8 链接或 X/Twitter 推文链接"
           spellcheck="false"
           autocomplete="off"
           @input="
@@ -106,6 +106,7 @@ async function pasteFromClipboard(): Promise<void> {
       <Badge variant="outline">AES-128</Badge>
       <Badge variant="outline">TS / fMP4</Badge>
       <Badge variant="outline">多 Key</Badge>
+      <Badge variant="outline">X 推文 MP4</Badge>
       <span class="ml-auto hidden text-[10px] text-muted-foreground sm:inline">
         URL、Cookie 与密钥只停留在本次进程内存中
       </span>

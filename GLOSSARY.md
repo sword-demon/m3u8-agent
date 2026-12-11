@@ -75,3 +75,17 @@ _Avoid_: 转码（指代仅更换封装时）
 **Transcode**:
 重新编码音视频，以满足兼容性、码率或分辨率预设。
 _Avoid_: 仅更换封装
+
+## 推文媒体
+
+**Tweet**:
+用户主动粘贴的 X/Twitter 单条公开推文，是推文解析的输入单位。
+_Avoid_: 帖子、动态
+
+**Tweet Media**:
+推文 `mediaDetails` 中的一个视频或 animated_gif 条目；一条 **Tweet** 可以包含多个。
+_Avoid_: 附件、图片
+
+**Progressive MP4 Variant**:
+音视频已混流、可整文件下载的 MP4 变体，区别于 HLS 的分片呈现。
+_Avoid_: 直链画质、mp4 分片

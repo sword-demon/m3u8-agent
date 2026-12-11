@@ -1,6 +1,6 @@
 # M3U8 Agent
 
-本地 HLS 检查、预览与 MP4 导出客户端。基于 Electron、Vue 3、TypeScript、Tailwind CSS 和 shadcn-vue 风格组件实现。当前版本 `0.3.0`，打包目标为 macOS arm64。
+本地 HLS 检查、预览与 MP4 导出客户端，也支持下载 X/Twitter 公开推文中的视频。基于 Electron、Vue 3、TypeScript、Tailwind CSS 和 shadcn-vue 风格组件实现。当前版本 `0.3.0`，打包目标为 macOS arm64。
 
 ## 功能
 
@@ -11,23 +11,46 @@
 - 展示可搜索、可展开、虚拟滚动的切片表，以及密钥卡片和手动 Key/IV 覆盖。密钥默认遮罩，复制由用户显式触发。
 - 可切换 Variant，并把带独立 URL 的 Audio Rendition 与视频一起下载、合并进同一个 MP4。
 - 应用自管并发下载：默认 8 路、可调 1–32，支持暂停/继续、取消、失败重试、逐切片状态和磁盘不足暂停。同一时间只有一个前台任务。
+- 粘贴 X/Twitter 推文链接（`x.com`、`twitter.com`、`/i/status`、`mobile.*` 等），解析单条公开推文中的 1..N 个视频或 GIF，并按分辨率选择 progressive MP4 变体。
+- 推文视频单文件流式下载，支持 Range 断点续传、暂停/继续、取消、失败重试与磁盘不足暂停；完成后可在应用内播放或打开文件。
 - 本地 ffmpeg 导出 MP4：默认快速封装（`-c copy`），另提供 VideoToolbox H.264 + AAC 兼容转码。
 - 下载完成后可在应用内播放本地 MP4（`m3u8-media://`），或打开文件、在 Finder 中显示。
 - 独立音轨只提供当前 Variant 的 `AUDIO` group 中带 URL 的选项。界面和下载使用同一套选择规则。
 
 ## 边界
 
-只支持带 `EXT-X-ENDLIST` 的标准 HLS VOD，以及明文或 `METHOD=AES-128`（`KEYFORMAT=identity`）的切片。
+HLS 部分只支持带 `EXT-X-ENDLIST` 的标准 HLS VOD，以及明文或 `METHOD=AES-128`（`KEYFORMAT=identity`）的切片；推文部分只处理公开、未登录可见的单条推文里的 `video` 与 `animated_gif` 媒体。
 
 明确不支持：
 
+- 需要登录或受保护的账号、年龄限制与已删除的推文
+- 推文图片/图文（只提示「该推文不包含视频」）
+- X 账号时间线、搜索、批量抓取、定时任务与下载历史
 - 直播和持续 EVENT 下载
 - `SAMPLE-AES`、Widevine、FairPlay 等 DRM
 - 字幕和多音轨批量导出（一次任务只合并当前选中的一条独立音轨）
 - I-frame-only playlist、低延迟 HLS
 - 多任务队列、后台下载、跨重启续传、自动更新
 
-仅用于你有权访问的内容。项目不提供 DRM 绕过能力。
+仅用于你有权访问的内容。项目不提供 DRM 绕过能力。推文下载同样只处理用户主动粘贴的单条公开推文，不登录、不伪造 Cookie、不内置第三方解析服务。
+
+## X / Twitter 推文视频
+
+推文链接由主进程请求 `https://cdn.syndication.twimg.com/tweet-result?id=<id>&lang=en&token=<token>`。该接口无需登录，也不需要 Cookie/Referer；`token` 只要求非空（实测空值返回 `200 {}`），因此用社区公式由推文 ID 推导并在代码中注明这一点。接口的 CORS 只允许 `platform.twitter.com`，所以请求必须走主进程网络桥，复用设置中的系统代理/直连。
+
+实现要点：
+
+- 只遍历响应的 `mediaDetails`：顶层 `video` 字段只镜像第一条媒体，不能用于多视频推文。
+- 只看 `video/mp4` 变体：从 URL 的 `/<宽>x<高>/` 解析分辨率，按高度、码率降序排列；实测 mp4 阶梯与 m3u8 一致（含 1080p），且 progressive MP4 已混流 h264+aac，所以默认不需要 HLS 模式。仅当某个媒体没有 MP4 变体时才提供「按 HLS 解析」，交给现有 HLS 会话。
+- `animated_gif` 只有一条无音轨 MP4，按视频处理并在界面标注 GIF。
+- 顶层没有视频但被引用推文有视频时，回退使用引用推文的媒体，并提示「视频位于引用推文中」。
+- 错误按响应形态分类：404 → 推文不存在、400 → ID 格式错误、`200 {}` → 接口无数据、tombstone 有文案 → 已删除、tombstone 为空 → 受保护/敏感内容不可用、无视频媒体 → 不含视频；5xx/超时按网络错误处理。
+- 下载先以 `Range: bytes=0-0` 探测总字节，然后写入 `<目标文件>.part`：暂停即断开连接并保留 `.part`，继续时带 `Range: bytes=<已写>-` 续传（服务端返回 200 时截断重写），进度按 `Content-Length`/`Content-Range` 计算，写盘完成后重命名并上报 100%。取消会删除 `.part`。
+- 默认文件名 `<screen_name>_<tweetId>_<height>p.mp4`，多视频再追加 `_<序号>`，不使用时间戳；实际写盘路径以保存对话框的选择为准（重名时对话框会先确认）。
+- 推文视频下载只做 HTTP 流式写盘，不调用 ffmpeg；应用头部的 ffmpeg 状态只影响 HLS 导出。
+- 推文下载与 HLS 导出互斥：任一侧进行中时，另一侧开始都会被拒绝并提示「已有下载任务正在进行」。
+
+合规边界：`x.com` 与 `video.twimg.com` 的 `robots.txt` 对 `User-agent: *` 均为 `Disallow: /`，X 的服务条款也禁止未经许可的抓取。本功能因此限定为用户主动粘贴的单条公开推文，不做时间线、搜索或批量抓取；不提供 DRM 或访问控制绕过。请自行确认内容版权与二次使用授权。
 
 ## 开发
 
@@ -49,7 +72,7 @@ pnpm start
 pnpm package:mac
 ```
 
-`pnpm test` 覆盖清单解析、文件名、HTTP 错误和磁盘空间错误。`pnpm test:e2e` 会先构建，再生成一段本地 AES-128 HLS fixture，启动 Electron，覆盖解析、请求头、密钥展示、预览、UI 下载、remux、VideoToolbox 转码、fMP4、手动密钥覆盖、暂停/继续、取消、本地播放、主题和窗口布局。
+`pnpm test` 覆盖清单解析、文件名、HTTP 错误、磁盘空间错误，以及推文链接解析、syndication 响应映射、变体排序与 token/文件名的稳定性。`pnpm test:e2e` 会先构建，再生成一段本地 AES-128 HLS fixture 与一个带音轨的 MP4，启动 Electron，覆盖解析、请求头、密钥展示、预览、UI 下载、remux、VideoToolbox 转码、fMP4、手动密钥覆盖、暂停/继续、取消、本地播放、主题和窗口布局；并额外覆盖推文解析、变体选择、推文 MP4 下载与 ffprobe 校验、Range 续传、取消、错误映射，以及与 HLS 任务的互斥。
 
 可用打包产物复跑同一套测试：
 
@@ -64,6 +87,7 @@ E2E_EXECUTABLE='release/mac-arm64/M3U8 Agent.app/Contents/MacOS/M3U8 Agent' \
 
 - `src/main/hls/`：manifest 解析、HTTP 访问、会话与密钥管理。
 - `src/main/download/`：并发任务、AES-128 解密、临时切片合并、独立音轨合并、ffmpeg 封装/转码。
+- `src/main/twitter/`：syndication 接口解析与单文件 Range 下载任务。
 - `src/preload/`：受限 IPC 桥，不向 renderer 暴露 Node。
 - `src/renderer/`：Vue 3 + hls.js 客户端与 shadcn-vue 风格组件。
 - `src/shared/`：主进程与 renderer 共用的类型和纯函数。

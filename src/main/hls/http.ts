@@ -60,10 +60,11 @@ export function describeHttpError(error: HttpError): string {
 
 export function buildHeaders(
   input: HeaderInput | undefined,
-  range?: ResourceRange
+  range?: ResourceRange,
+  accept = '*/*'
 ): Record<string, string> {
   const headers: Record<string, string> = {
-    Accept: '*/*'
+    Accept: accept
   }
   if (input?.userAgent) {
     headers['User-Agent'] = input.userAgent
@@ -89,7 +90,8 @@ export async function fetchResource(
   range?: ResourceRange,
   timeoutMs = 30_000,
   signal?: AbortSignal,
-  networkMode: NetworkMode = 'system'
+  networkMode: NetworkMode = 'system',
+  accept?: string
 ): Promise<FetchResourceResponse> {
   const timeoutSignal = AbortSignal.timeout(timeoutMs)
   const combinedSignal = signal
@@ -98,7 +100,7 @@ export async function fetchResource(
   try {
     const init = {
       method: 'GET',
-      headers: buildHeaders(headers, range),
+      headers: buildHeaders(headers, range, accept),
       redirect: 'follow' as const,
       signal: combinedSignal
     }
@@ -143,6 +145,21 @@ export async function fetchResource(
     }
     throw error
   }
+}
+
+/**
+ * 流式请求：调用方直接读取 `response.body`，用于单文件直链下载。
+ * 与 `fetchResource` 共享 `NetworkMode` 的会话选择，但不缓冲响应体。
+ */
+export async function fetchStream(
+  url: string,
+  init: RequestInit,
+  networkMode: NetworkMode = 'system'
+): Promise<Response> {
+  if (networkMode === 'direct') {
+    return (await getDirectSession()).fetch(url, init)
+  }
+  return net.fetch(url, init)
 }
 
 export async function fetchText(

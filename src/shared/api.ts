@@ -13,6 +13,13 @@ import type {
   SetKeyOverridesRequest,
   StartDownloadRequest
 } from './types'
+import type {
+  InspectTweetRequest,
+  StartTwitterDownloadRequest,
+  TwitterDownloadEvent,
+  TwitterDownloadSnapshot,
+  TwitterTweetResult
+} from './twitter'
 
 export interface M3U8AgentApi {
   getVersion: () => Promise<string>
@@ -30,6 +37,18 @@ export interface M3U8AgentApi {
   retryDownload: () => Promise<DownloadSnapshot>
   getDownloadSnapshot: () => Promise<DownloadSnapshot>
   onDownloadEvent: (listener: (event: DownloadEvent) => void) => () => void
+  inspectTweet: (request: InspectTweetRequest) => Promise<TwitterTweetResult>
+  startTwitterDownload: (
+    request: StartTwitterDownloadRequest
+  ) => Promise<TwitterDownloadSnapshot>
+  pauseTwitterDownload: () => Promise<TwitterDownloadSnapshot>
+  resumeTwitterDownload: () => Promise<TwitterDownloadSnapshot>
+  cancelTwitterDownload: () => Promise<TwitterDownloadSnapshot>
+  retryTwitterDownload: () => Promise<TwitterDownloadSnapshot>
+  getTwitterDownloadSnapshot: () => Promise<TwitterDownloadSnapshot>
+  onTwitterDownloadEvent: (
+    listener: (event: TwitterDownloadEvent) => void
+  ) => () => void
   getSettings: () => Promise<AppSettings>
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
   getFfmpegStatus: () => Promise<FfmpegStatus>

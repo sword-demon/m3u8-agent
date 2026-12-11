@@ -1,3 +1,9 @@
+## 未发布
+
+### Features
+- Add X/Twitter tweet video downloads: paste a public post link, inspect its videos/GIFs, pick a progressive MP4 variant and download it
+- Stream tweet MP4s to a `.part` file with ranged resume, pause/resume, cancel and retry; share the single foreground job constraint with HLS exports
+
 ## 0.3.0 - 2026-12-06
 
 ### Features

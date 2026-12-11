@@ -1,7 +1,11 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, shell } from 'electron'
 import { cleanStaleDownloadTemp } from './download/job'
-import { downloadManager, registerIpcHandlers } from './ipc'
+import {
+  downloadManager,
+  registerIpcHandlers,
+  twitterDownloadManager
+} from './ipc'
 import {
   registerMediaProtocol,
   registerMediaScheme
@@ -74,7 +78,7 @@ function createWindow(): void {
 
   win.on('close', async (event) => {
     saveWindowBounds(win.getBounds())
-    if (quitting || !downloadManager.hasActiveJob()) {
+    if (quitting || !hasActiveDownload()) {
       return
     }
     event.preventDefault()
@@ -89,7 +93,7 @@ function createWindow(): void {
     })
     if (choice === 0) {
       quitting = true
-      await downloadManager.cancelForQuit()
+      await cancelActiveDownloads()
       win.destroy()
     }
   })
@@ -124,7 +128,7 @@ app.whenReady().then(async () => {
 })
 
 app.on('before-quit', (event) => {
-  if (quitting || !downloadManager.hasActiveJob()) {
+  if (quitting || !hasActiveDownload()) {
     return
   }
   event.preventDefault()
@@ -138,11 +142,24 @@ app.on('before-quit', (event) => {
   })
   if (choice === 0) {
     quitting = true
-    void downloadManager.cancelForQuit().finally(() => {
+    void cancelActiveDownloads().finally(() => {
       app.quit()
     })
   }
 })
+
+function hasActiveDownload(): boolean {
+  return (
+    downloadManager.hasActiveJob() || twitterDownloadManager.hasActiveJob()
+  )
+}
+
+async function cancelActiveDownloads(): Promise<void> {
+  await Promise.all([
+    downloadManager.cancelForQuit(),
+    twitterDownloadManager.cancelForQuit()
+  ])
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

@@ -19,7 +19,14 @@ import type {
   SetKeyOverridesRequest,
   StartDownloadRequest
 } from '@shared/types'
+import type {
+  InspectTweetRequest,
+  StartTwitterDownloadRequest,
+  TwitterDownloadEvent
+} from '@shared/twitter'
 import { DownloadManager } from './download/job'
+import { TwitterDownloadManager } from './twitter/download'
+import { inspectTweet } from './twitter/api'
 import { ensureMp4Extension, sanitizeFileName } from '@shared/filename'
 import { availableFilePath } from './download/filename'
 import { getFfmpegStatus } from './download/ffmpeg'
@@ -37,6 +44,14 @@ export const downloadManager = new DownloadManager((event: DownloadEvent) => {
     window.webContents.send('download:event', event)
   }
 })
+
+export const twitterDownloadManager = new TwitterDownloadManager(
+  (event: TwitterDownloadEvent) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      window.webContents.send('twitter:event', event)
+    }
+  }
+)
 
 export function registerIpcHandlers(): void {
   ipcMain.handle('app:version', () => app.getVersion())
@@ -114,6 +129,9 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(
     'download:start',
     async (_event, request: StartDownloadRequest) => {
+      if (twitterDownloadManager.hasActiveJob()) {
+        throw new Error('已有下载任务正在进行')
+      }
       const session = getSession(request.sessionId)
       return downloadManager.start(session, {
         ...request,
@@ -125,8 +143,51 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('download:pause', () => downloadManager.pause())
   ipcMain.handle('download:resume', () => downloadManager.resume())
   ipcMain.handle('download:cancel', () => downloadManager.cancel())
-  ipcMain.handle('download:retry', () => downloadManager.retry())
+  ipcMain.handle('download:retry', () => {
+    if (twitterDownloadManager.hasActiveJob()) {
+      throw new Error('已有下载任务正在进行')
+    }
+    return downloadManager.retry()
+  })
   ipcMain.handle('download:snapshot', () => downloadManager.snapshot())
+
+  ipcMain.handle(
+    'twitter:inspect',
+    (_event, request: InspectTweetRequest) => inspectTweet(request)
+  )
+  ipcMain.handle(
+    'twitter:download-start',
+    (_event, request: StartTwitterDownloadRequest) => {
+      if (!/^https?:\/\//i.test(request.variantUrl)) {
+        throw new Error('视频地址必须是 http/https')
+      }
+      if (downloadManager.hasActiveJob()) {
+        throw new Error('已有下载任务正在进行')
+      }
+      return twitterDownloadManager.start({
+        ...request,
+        outputPath: ensureMp4Extension(request.outputPath)
+      })
+    }
+  )
+  ipcMain.handle('twitter:download-pause', () =>
+    twitterDownloadManager.pause()
+  )
+  ipcMain.handle('twitter:download-resume', () =>
+    twitterDownloadManager.resume()
+  )
+  ipcMain.handle('twitter:download-cancel', () =>
+    twitterDownloadManager.cancel()
+  )
+  ipcMain.handle('twitter:download-retry', () => {
+    if (downloadManager.hasActiveJob()) {
+      throw new Error('已有下载任务正在进行')
+    }
+    return twitterDownloadManager.retry()
+  })
+  ipcMain.handle('twitter:download-snapshot', () =>
+    twitterDownloadManager.snapshot()
+  )
 
   ipcMain.handle('settings:get', (): AppSettings => getSettings())
   ipcMain.handle(
