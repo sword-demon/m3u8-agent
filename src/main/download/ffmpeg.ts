@@ -16,10 +16,28 @@ export class FfmpegError extends Error {
   }
 }
 
+function ffmpegBinaryName(): string {
+  return process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
+}
+
+/**
+ * 打包后：Windows 与 macOS 都在 resources/ffmpeg/ 下（Windows 为 ffmpeg.exe）。
+ * 开发态：Windows 优先用 fetch-ffmpeg-win.cjs 下载的 resources/ffmpeg-win32-x64/ffmpeg.exe，
+ * 再回退到 resources/ffmpeg/ffmpeg.exe；其他平台保持 resources/ffmpeg/ffmpeg。
+ */
 export function resolveFfmpegPath(): string {
-  const candidates = app.isPackaged
-    ? [join(process.resourcesPath, 'ffmpeg', 'ffmpeg')]
-    : [join(app.getAppPath(), 'resources', 'ffmpeg', 'ffmpeg')]
+  const binary = ffmpegBinaryName()
+  const candidates: string[] = []
+
+  if (app.isPackaged) {
+    candidates.push(join(process.resourcesPath, 'ffmpeg', binary))
+  } else {
+    const appPath = app.getAppPath()
+    if (process.platform === 'win32') {
+      candidates.push(join(appPath, 'resources', 'ffmpeg-win32-x64', binary))
+    }
+    candidates.push(join(appPath, 'resources', 'ffmpeg', binary))
+  }
 
   for (const candidate of candidates) {
     if (existsSync(candidate)) {
@@ -98,9 +116,11 @@ export async function remuxOrTranscode(
   }
 
   if (options.mode === 'compatible') {
+    // macOS 用 VideoToolbox；Windows 的 LGPL ffmpeg 7.1.0 带 Media Foundation 的
+    // h264_mf 编码器。其他平台没有内置编码器，直接给出清晰错误。
     args.push(
       '-c:v',
-      'h264_videotoolbox',
+      compatibleVideoEncoder(),
       '-b:v',
       '4M',
       '-pix_fmt',
@@ -120,6 +140,19 @@ export async function remuxOrTranscode(
   await runFfmpeg(args, options.duration, options.signal, options.onProgress)
 }
 
+function compatibleVideoEncoder(): string {
+  switch (process.platform) {
+    case 'darwin':
+      return 'h264_videotoolbox'
+    case 'win32':
+      return 'h264_mf'
+    default:
+      throw new FfmpegError(
+        `当前平台（${process.platform}）没有配置兼容转码编码器；可改用快速封装`
+      )
+  }
+}
+
 function runFfmpeg(
   args: string[],
   duration: number,
@@ -133,7 +166,8 @@ function runFfmpeg(
     }
 
     const child = spawn(resolveFfmpegPath(), args, {
-      stdio: ['ignore', 'pipe', 'pipe']
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true
     })
     let stderr = ''
     let stdoutBuffer = ''
@@ -223,7 +257,8 @@ function runFfmpeg(
 function runCapture(command: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
-      stdio: ['ignore', 'pipe', 'pipe']
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true
     })
     let stdout = ''
     let stderr = ''

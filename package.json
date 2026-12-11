@@ -17,6 +17,7 @@
     "test:e2e": "pnpm build && node scripts/e2e-smoke.mjs",
     "test:watch": "vitest",
     "package:mac": "pnpm build && electron-builder --mac --arm64",
+    "package:win": "node scripts/fetch-ffmpeg-win.cjs && electron-vite build && electron-builder --win --x64",
     "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {

@@ -111,7 +111,7 @@ function save(): void {
             <option value="direct">直连</option>
           </select>
           <p class="mt-1 text-[9px] text-muted-foreground">
-            直连会跳过 macOS 系统代理，适合代理拖慢 CDN 的场景。
+            直连会跳过系统代理（macOS / Windows），适合代理拖慢 CDN 的场景。
           </p>
         </div>
         <div>
@@ -161,7 +161,7 @@ function save(): void {
         <div class="flex items-start gap-2">
           <MonitorCog class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
           <p class="text-[10px] leading-5 text-muted-foreground">
-            首版只支持 macOS arm64、单活动任务、无后台下载和跨重启续传。
+            当前支持 macOS arm64 与 Windows x64；单活动任务、无后台下载和跨重启续传。
             设置文件位于 Electron 的 userData 目录。
           </p>
         </div>

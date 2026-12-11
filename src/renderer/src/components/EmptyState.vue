@@ -58,7 +58,7 @@ const features = [
         <Badge variant="success">标准 HLS VOD</Badge>
         <Badge variant="outline">无 DRM 绕过</Badge>
         <Badge variant="outline">X 推文视频</Badge>
-        <Badge variant="outline">macOS arm64</Badge>
+        <Badge variant="outline">macOS arm64 · Windows x64</Badge>
       </div>
     </div>
 

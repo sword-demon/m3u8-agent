@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { M3U8AgentApi } from '../shared/api'
 
 const api: M3U8AgentApi = {
+  platform: process.platform,
   getVersion: () => ipcRenderer.invoke('app:version'),
   inspect: (request) => ipcRenderer.invoke('hls:inspect', request),
   selectMedia: (request) => ipcRenderer.invoke('hls:select', request),

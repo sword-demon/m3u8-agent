@@ -1,3 +1,10 @@
+## 未发布
+
+### Features
+- Add Windows x64 builds: NSIS installer, portable executable and zip, alongside the existing macOS arm64 dmg
+- Bundle a Windows LGPL ffmpeg with Media Foundation (`h264_mf`) support for compatible transcoding; it is fetched at build time and kept out of the repository
+- Use the native Windows title bar instead of macOS traffic lights, and expose the host platform to the renderer
+
 ## 0.4.0 - 2026-12-12
 
 ### Features

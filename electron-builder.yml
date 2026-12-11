@@ -6,11 +6,6 @@ directories:
 files:
   - out/**/*
   - package.json
-extraResources:
-  - from: resources/ffmpeg
-    to: ffmpeg
-    filter:
-      - "**/*"
 asar: true
 afterPack: scripts/after-pack.cjs
 mac:
@@ -24,6 +19,11 @@ mac:
   hardenedRuntime: false
   gatekeeperAssess: false
   identity: null
+  extraResources:
+    - from: resources/ffmpeg
+      to: ffmpeg
+      filter:
+        - "**/*"
 dmg:
   title: ${productName} ${version}
   window:
@@ -37,3 +37,35 @@ dmg:
       y: 190
       type: link
       path: /Applications
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
+  artifactName: ${productName}-${version}-${arch}.${ext}
+  extraResources:
+    - from: resources/ffmpeg
+      to: ffmpeg
+      filter:
+        - "LICENSE.md"
+        - "README.md"
+        - "licenses/**"
+    - from: resources/ffmpeg-win32-x64
+      to: ffmpeg
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: M3U8 Agent
+  artifactName: ${productName}-${version}-${arch}-setup.${ext}
+portable:
+  artifactName: ${productName}-${version}-${arch}-portable.${ext}

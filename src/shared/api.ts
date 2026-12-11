@@ -22,6 +22,7 @@ import type {
 } from './twitter'
 
 export interface M3U8AgentApi {
+  platform: string
   getVersion: () => Promise<string>
   inspect: (request: InspectRequest) => Promise<InspectResult>
   selectMedia: (request: SelectMediaRequest) => Promise<InspectResult>

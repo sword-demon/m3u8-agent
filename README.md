@@ -1,6 +1,6 @@
 # M3U8 Agent
 
-本地 HLS 检查、预览与 MP4 导出客户端，也支持下载 X/Twitter 公开推文中的视频。基于 Electron、Vue 3、TypeScript、Tailwind CSS 和 shadcn-vue 风格组件实现。当前版本 `0.4.0`，打包目标为 macOS arm64。
+本地 HLS 检查、预览与 MP4 导出客户端，也支持下载 X/Twitter 公开推文中的视频。基于 Electron、Vue 3、TypeScript、Tailwind CSS 和 shadcn-vue 风格组件实现。当前版本 `0.4.0`，支持 macOS arm64 与 Windows x64。
 
 ## 功能
 
@@ -13,8 +13,8 @@
 - 应用自管并发下载：默认 8 路、可调 1–32，支持暂停/继续、取消、失败重试、逐切片状态和磁盘不足暂停。同一时间只有一个前台任务。
 - 粘贴 X/Twitter 推文链接（`x.com`、`twitter.com`、`/i/status`、`mobile.*` 等），解析单条公开推文中的 1..N 个视频或 GIF，并按分辨率选择 progressive MP4 变体。
 - 推文视频单文件流式下载，支持 Range 断点续传、暂停/继续、取消、失败重试与磁盘不足暂停；完成后可在应用内播放或打开文件。
-- 本地 ffmpeg 导出 MP4：默认快速封装（`-c copy`），另提供 VideoToolbox H.264 + AAC 兼容转码。
-- 下载完成后可在应用内播放本地 MP4（`m3u8-media://`），或打开文件、在 Finder 中显示。
+- 本地 ffmpeg 导出 MP4：默认快速封装（`-c copy`），另提供兼容转码（macOS 用 VideoToolbox，Windows 用 Media Foundation `h264_mf`，均为 H.264 + AAC）。
+- 下载完成后可在应用内播放本地 MP4（`m3u8-media://`），或打开文件、在系统文件管理器中显示。
 - 独立音轨只提供当前 Variant 的 `AUDIO` group 中带 URL 的选项。界面和下载使用同一套选择规则。
 
 ## 边界
@@ -70,9 +70,10 @@ pnpm test:e2e
 pnpm build
 pnpm start
 pnpm package:mac
+pnpm package:win
 ```
 
-`pnpm test` 覆盖清单解析、文件名、HTTP 错误、磁盘空间错误，以及推文链接解析、syndication 响应映射、变体排序与 token/文件名的稳定性。`pnpm test:e2e` 会先构建，再生成一段本地 AES-128 HLS fixture 与一个带音轨的 MP4，启动 Electron，覆盖解析、请求头、密钥展示、预览、UI 下载、remux、VideoToolbox 转码、fMP4、手动密钥覆盖、暂停/继续、取消、本地播放、主题和窗口布局；并额外覆盖推文解析、变体选择、推文 MP4 下载与 ffprobe 校验、Range 续传、取消、错误映射，以及与 HLS 任务的互斥。
+`pnpm test` 覆盖清单解析、文件名、HTTP 错误、磁盘空间错误，以及推文链接解析、syndication 响应映射、变体排序与 token/文件名的稳定性。`pnpm test:e2e` 会先构建，再生成一段本地 AES-128 HLS fixture 与一个带音轨的 MP4，启动 Electron，覆盖解析、请求头、密钥展示、预览、UI 下载、remux、兼容转码（VideoToolbox / Media Foundation）、fMP4、手动密钥覆盖、暂停/继续、取消、本地播放、主题和窗口布局；并额外覆盖推文解析、变体选择、推文 MP4 下载与 ffprobe 校验、Range 续传、取消、错误映射，以及与 HLS 任务的互斥。
 
 可用打包产物复跑同一套测试：
 
@@ -98,15 +99,28 @@ E2E_EXECUTABLE='release/mac-arm64/M3U8 Agent.app/Contents/MacOS/M3U8 Agent' \
 
 macOS arm64 二进制位于 `resources/ffmpeg/ffmpeg`，来源为 `@seydx/node-av-ffmpeg-lgpl-darwin-arm64@7.1.0`，许可证为 LGPL-3.0-or-later。许可证文件随资源一起打包。
 
-开发态优先使用仓库内二进制；打包后使用 `Contents/Resources/ffmpeg/ffmpeg`；两者都缺失时回退到 `PATH` 中的 `ffmpeg`。
+Windows x64 二进制不入库（`ffmpeg.exe` 约 104MB，超过 GitHub 单文件上限），由 `scripts/fetch-ffmpeg-win.cjs` 在构建时下载 `@seydx/node-av-ffmpeg-lgpl-win32-x64@7.1.0` 并校验 sha256 后解压到 `resources/ffmpeg-win32-x64/`。该 LGPL 构建包含 Media Foundation 的 `h264_mf` 编码器，兼容转码在 Windows 上使用它。许可证（`LICENSE.md`、`licenses/`）随安装包一起分发。
 
-## macOS 分发
+开发态：macOS 使用 `resources/ffmpeg/ffmpeg`；Windows 优先使用 `resources/ffmpeg-win32-x64/ffmpeg.exe`，再回退 `resources/ffmpeg/ffmpeg.exe`。打包后两平台都从 `resources/ffmpeg/` 读取对应二进制；都缺失时回退到 `PATH` 中的 `ffmpeg`。
+
+## 分发
 
 ```bash
-pnpm package:mac
+pnpm package:mac   # macOS arm64
+pnpm package:win   # Windows x64
 ```
 
-产物为 `release/M3U8 Agent-0.4.0-arm64.dmg`。`.app` 在 `afterPack` 阶段执行 ad-hoc bundle 签名，未做 Developer ID 公证。通过网络分发 dmg 后，首次打开可能需要右键选择“打开”。这是 v1 的明确边界，不包含自动更新。
+macOS 产物为 `release/M3U8 Agent-0.4.0-arm64.dmg`。`.app` 在 `afterPack` 阶段执行 ad-hoc bundle 签名，未做 Developer ID 公证。通过网络分发 dmg 后，首次打开可能需要右键选择“打开”。这是 v1 的明确边界，不包含自动更新。
+
+Windows 产物（`electron-builder --win --x64`）为：
+
+- `release/M3U8 Agent-0.4.0-x64-setup.exe`：NSIS 安装包，非 one-click，可选择安装目录，创建桌面与开始菜单快捷方式（`M3U8 Agent`），按当前用户安装。
+- `release/M3U8 Agent-0.4.0-x64-portable.exe`：免安装单文件。
+- `release/M3U8 Agent-0.4.0-x64.zip`：解压即用目录。
+
+`pnpm package:win` 首次运行会联网下载 Windows ffmpeg（约 37MB 压缩包，解压后约 104MB），产物在 `resources/ffmpeg-win32-x64/`，该目录不随仓库提交。Windows 产物未做代码签名，首次运行可能出现 SmartScreen 提示，需要选择“更多信息 → 仍要运行”。
+
+Windows 包是在 macOS 上通过 electron-builder 的 NSIS bundle 交叉构建的（不需要 Wine），尚未在真实 Windows 机器上跑端到端测试；`h264_mf` 兼容转码也只做了静态产物校验。
 
 ## 许可与免责
 

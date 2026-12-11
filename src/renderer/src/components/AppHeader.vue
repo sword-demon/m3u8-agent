@@ -18,11 +18,15 @@ defineProps<{
 defineEmits<{
   (event: 'open-settings'): void
 }>()
+
+// macOS 的隐藏式标题栏要留出 traffic lights 的位置；Windows 用原生标题栏，无需留白。
+const isMac = window.api.platform === 'darwin'
 </script>
 
 <template>
   <header
-    class="drag-region relative z-20 flex h-16 w-full min-w-0 shrink-0 items-center justify-between border-b border-border/70 bg-background/75 pl-[88px] pr-5 backdrop-blur-xl"
+    class="drag-region relative z-20 flex h-16 w-full min-w-0 shrink-0 items-center justify-between border-b border-border/70 bg-background/75 pr-5 backdrop-blur-xl"
+    :class="isMac ? 'pl-[88px]' : 'pl-5'"
   >
     <div class="flex min-w-0 items-center gap-3">
       <div

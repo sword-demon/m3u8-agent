@@ -34,7 +34,10 @@ async function pasteFromClipboard(): Promise<void> {
     }
   } catch {
     pushToast('无法读取剪贴板', {
-      description: '请使用 ⌘V 手动粘贴',
+      description:
+        window.api.platform === 'darwin'
+          ? '请使用 ⌘V 手动粘贴'
+          : '请使用 Ctrl+V 手动粘贴',
       variant: 'destructive'
     })
   }

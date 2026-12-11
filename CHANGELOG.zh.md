@@ -1,3 +1,10 @@
+## 未发布
+
+### 新功能
+- 新增 Windows x64 构建：NSIS 安装包、portable 单文件与 zip，与现有 macOS arm64 dmg 并存
+- 随包提供 Windows 版 LGPL ffmpeg（含 Media Foundation `h264_mf` 兼容转码），构建时下载，不入库
+- Windows 使用原生标题栏替代 macOS traffic lights，并向渲染层暴露宿主平台
+
 ## 0.4.0 - 2026-12-12
 
 ### 新功能

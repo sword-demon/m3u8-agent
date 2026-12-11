@@ -43,8 +43,13 @@ function createWindow(): void {
     minWidth: 1080,
     minHeight: 720,
     show: false,
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 16, y: 16 },
+    // macOS 用隐藏式标题栏 + traffic lights；Windows 保持默认原生标题栏。
+    ...(process.platform === 'darwin'
+      ? {
+          titleBarStyle: 'hiddenInset' as const,
+          trafficLightPosition: { x: 16, y: 16 }
+        }
+      : {}),
     backgroundColor: '#0b1015',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

@@ -5,6 +5,9 @@ node_modules
 out
 dist
 release
+
+# fetched at build time (104MB ffmpeg.exe, over GitHub's 100MB limit)
+resources/ffmpeg-win32-x64
 *.tsbuildinfo
 
 # test
