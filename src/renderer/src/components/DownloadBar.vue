@@ -21,6 +21,7 @@ import type {
   InspectResult,
   TranscodeMode
 } from '@shared/types'
+import { TASKS_STATUS_LABELS } from '@shared/tasks'
 import { defaultFileName } from '@shared/filename'
 import { CONCURRENCY_OPTIONS } from '@shared/settings'
 import { audioOptionsForVariant } from '@shared/selection'
@@ -98,19 +99,12 @@ const variantLabel = computed(() => {
   )} · ${formatBitrate(selectedVariant.value.bandwidth)}`
 })
 
-const statusLabel = computed(() => {
-  const labels: Record<DownloadSnapshot['status'], string> = {
-    idle: '待开始',
-    preparing: '准备中',
-    downloading: '下载中',
-    paused: '已暂停',
-    finalizing: '封装中',
-    completed: '已完成',
-    failed: '失败',
-    cancelled: '已取消'
-  }
-  return labels[props.snapshot.status]
-})
+const STATUS_LABELS: Record<DownloadSnapshot['status'], string> = {
+  idle: '待开始',
+  ...TASKS_STATUS_LABELS
+}
+
+const statusLabel = computed(() => STATUS_LABELS[props.snapshot.status])
 
 const statusVariant = computed(() => {
   if (props.snapshot.status === 'completed') return 'success' as const

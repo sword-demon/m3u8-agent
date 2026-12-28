@@ -89,6 +89,7 @@ E2E_EXECUTABLE='release/mac-arm64/M3U8 Agent.app/Contents/MacOS/M3U8 Agent' \
 - `src/main/hls/`：manifest 解析、HTTP 访问、会话与密钥管理。
 - `src/main/download/`：并发任务、AES-128 解密、临时切片合并、独立音轨合并、ffmpeg 封装/转码。
 - `src/main/twitter/`：syndication 接口解析与单文件 Range 下载任务。
+- `src/main/tasks/`：多任务编排（TaskManager）与任务规划（默认下载源、输出路径预约、引擎快照映射）。
 - `src/preload/`：受限 IPC 桥，不向 renderer 暴露 Node。
 - `src/renderer/`：Vue 3 + hls.js 客户端与 shadcn-vue 风格组件。
 - `src/shared/`：主进程与 renderer 共用的类型和纯函数。

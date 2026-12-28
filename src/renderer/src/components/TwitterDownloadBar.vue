@@ -21,6 +21,7 @@ import {
   type TwitterTweetResult,
   type TwitterVideoVariant
 } from '@shared/twitter'
+import { TASKS_STATUS_LABELS } from '@shared/tasks'
 import { formatBitrate, formatBytes, formatPercent, formatResolution, formatSpeed } from '@/lib/format'
 import Badge from './ui/Badge.vue'
 import Button from './ui/Button.vue'
@@ -73,19 +74,12 @@ const variantLabel = computed(() => {
   )}`
 })
 
-const statusLabel = computed(() => {
-  const labels: Record<TwitterDownloadSnapshot['status'], string> = {
-    idle: '待开始',
-    preparing: '准备中',
-    downloading: '下载中',
-    paused: '已暂停',
-    finalizing: '收尾中',
-    completed: '已完成',
-    failed: '失败',
-    cancelled: '已取消'
-  }
-  return labels[props.snapshot.status]
-})
+const STATUS_LABELS: Record<TwitterDownloadSnapshot['status'], string> = {
+  idle: '待开始',
+  ...TASKS_STATUS_LABELS
+}
+
+const statusLabel = computed(() => STATUS_LABELS[props.snapshot.status])
 
 const statusVariant = computed(() => {
   if (props.snapshot.status === 'completed') return 'success' as const

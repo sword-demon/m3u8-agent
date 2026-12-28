@@ -1,5 +1,7 @@
 # 首版只运行一个前台 Download Job
 
+Superseded by [ADR 0007](0007-concurrent-download-tasks.md)
+
 支持多任务队列、后台下载和跨重启续传会把窗口生命周期、任务持久化和临时文件清理绑在一起，超出首版验证 HLS 解析与导出链路所需的范围。首版因此只允许一个活动 **Download Job**，并发仅作用于该任务内部的 **Media Segment** 请求；应用退出时不保留后台下载状态，也不跨重启恢复任务。
 
 ## Consequences

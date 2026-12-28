@@ -60,8 +60,15 @@ _Avoid_: 偏移 IV、Offset IV
 
 ## 下载与导出
 
+**Download Task**:
+一次用户提交的 **Playlist URL** 或 **Tweet** 链接所对应的解析与下载任务，拥有独立的 `taskId` 与 **任务窗口**；同一会话中可以有多个 **Download Task** 同时活动。
+_Avoid_: 未限定的任务、线程
+
+**任务窗口**:
+**Download Task** 在界面中的呈现：任务列表项与选中任务的详情视图。
+
 **Download Job**:
-一次用户发起的、针对单个 **Media Playlist** 的解析、播放或导出会话。
+**Download Task** 内部的执行引擎，对应一次针对单个 **Media Playlist**（或单个 **Progressive MP4 Variant**）的解析、播放或导出会话。
 _Avoid_: 未限定的任务
 
 **Concurrency**:
