@@ -76,7 +76,7 @@ export function createOutputPathClaims(
 
 export type TaskSnapshotBase = Pick<
   TaskSnapshot,
-  'taskId' | 'kind' | 'sourceUrl' | 'createdAt' | 'hasResult'
+  'taskId' | 'kind' | 'sourceUrl' | 'createdAt'
 >
 
 export function mapEngineSnapshot(
@@ -85,6 +85,7 @@ export function mapEngineSnapshot(
 ): TaskSnapshot {
   const snapshot: TaskSnapshot = {
     ...base,
+    hasResult: true,
     status: engine.status === 'idle' ? 'preparing' : engine.status,
     message: engine.message,
     percent: engine.percent,

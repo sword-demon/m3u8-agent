@@ -349,6 +349,32 @@ describe('mapEngineSnapshot', () => {
     expect(preparing.status).toBe('preparing')
   })
 
+  it('keeps paused, finalizing and cancelled engine statuses', () => {
+    const base = taskBase()
+
+    const paused = mapEngineSnapshot(
+      base,
+      hlsEngineSnapshot({ status: 'paused', canPause: false, canResume: true })
+    )
+    const finalizing = mapEngineSnapshot(
+      base,
+      hlsEngineSnapshot({ status: 'finalizing', percent: 96 })
+    )
+    const cancelled = mapEngineSnapshot(
+      base,
+      hlsEngineSnapshot({ status: 'cancelled', canCancel: false })
+    )
+
+    expect(paused.status).toBe('paused')
+    expect(paused.canResume).toBe(true)
+    expect(paused.percent).toBe(40)
+    expect(paused.hasResult).toBe(true)
+    expect(finalizing.status).toBe('finalizing')
+    expect(finalizing.percent).toBe(96)
+    expect(cancelled.status).toBe('cancelled')
+    expect(cancelled.canCancel).toBe(false)
+  })
+
   it('carries terminal engine fields such as output path and error', () => {
     const base = taskBase()
 
