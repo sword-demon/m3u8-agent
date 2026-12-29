@@ -1,11 +1,7 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, shell } from 'electron'
 import { cleanStaleDownloadTemp } from './download/job'
-import {
-  downloadManager,
-  registerIpcHandlers,
-  twitterDownloadManager
-} from './ipc'
+import { registerIpcHandlers, taskManager } from './ipc'
 import {
   registerMediaProtocol,
   registerMediaScheme
@@ -83,14 +79,15 @@ function createWindow(): void {
 
   win.on('close', async (event) => {
     saveWindowBounds(win.getBounds())
-    if (quitting || !hasActiveDownload()) {
+    const activeCount = taskManager.activeCount()
+    if (quitting || activeCount === 0) {
       return
     }
     event.preventDefault()
     const choice = dialog.showMessageBoxSync(win, {
       type: 'warning',
-      title: '下载进行中',
-      message: '退出会取消当前下载并清理临时文件。',
+      title: '任务进行中',
+      message: `${activeCount} 个任务正在进行。退出会取消所有任务并清理临时文件。`,
       detail: '应用不会在后台继续下载，也不会跨重启续传。',
       buttons: ['取消下载并退出', '返回'],
       defaultId: 1,
@@ -98,7 +95,7 @@ function createWindow(): void {
     })
     if (choice === 0) {
       quitting = true
-      await cancelActiveDownloads()
+      await cancelActiveTasks()
       win.destroy()
     }
   })
@@ -133,37 +130,30 @@ app.whenReady().then(async () => {
 })
 
 app.on('before-quit', (event) => {
-  if (quitting || !hasActiveDownload()) {
+  const activeCount = taskManager.activeCount()
+  if (quitting || activeCount === 0) {
     return
   }
   event.preventDefault()
   const choice = dialog.showMessageBoxSync({
     type: 'warning',
-    title: '下载进行中',
-    message: '退出会取消当前下载并清理临时文件。',
+    title: '任务进行中',
+    message: `${activeCount} 个任务正在进行。退出会取消所有任务并清理临时文件。`,
+    detail: '应用不会在后台继续下载，也不会跨重启续传。',
     buttons: ['取消下载并退出', '返回'],
     defaultId: 1,
     cancelId: 1
   })
   if (choice === 0) {
     quitting = true
-    void cancelActiveDownloads().finally(() => {
+    void cancelActiveTasks().finally(() => {
       app.quit()
     })
   }
 })
 
-function hasActiveDownload(): boolean {
-  return (
-    downloadManager.hasActiveJob() || twitterDownloadManager.hasActiveJob()
-  )
-}
-
-async function cancelActiveDownloads(): Promise<void> {
-  await Promise.all([
-    downloadManager.cancelForQuit(),
-    twitterDownloadManager.cancelForQuit()
-  ])
+async function cancelActiveTasks(): Promise<void> {
+  await taskManager.cancelAllForQuit()
 }
 
 app.on('window-all-closed', () => {

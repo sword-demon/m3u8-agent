@@ -10,7 +10,6 @@ import {
 import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import {
-  idleDownloadSnapshot,
   type DownloadEvent,
   type DownloadSnapshot,
   type DownloadSegmentState,
@@ -608,65 +607,6 @@ export class DownloadJob {
         error
       }
     })
-  }
-}
-
-export class DownloadManager {
-  private current: DownloadJob | null = null
-  private readonly emit: (event: DownloadEvent) => void
-
-  constructor(emit: (event: DownloadEvent) => void) {
-    this.emit = emit
-  }
-
-  async start(
-    session: InspectionSession,
-    request: StartDownloadRequest
-  ): Promise<DownloadSnapshot> {
-    if (this.current?.isActive()) {
-      throw new Error('已有下载任务正在进行')
-    }
-    if (!Number.isFinite(request.concurrency)) {
-      throw new Error('并发数无效')
-    }
-    request.concurrency = Math.min(
-      32,
-      Math.max(1, Math.round(request.concurrency))
-    )
-
-    this.current = new DownloadJob(session, request, this.emit)
-    void this.current.start()
-    return this.current.getSnapshot()
-  }
-
-  pause(): Promise<DownloadSnapshot> {
-    return this.current?.pause() ?? Promise.resolve(idleDownloadSnapshot())
-  }
-
-  resume(): Promise<DownloadSnapshot> {
-    return this.current?.resume() ?? Promise.resolve(idleDownloadSnapshot())
-  }
-
-  cancel(): Promise<DownloadSnapshot> {
-    return this.current?.cancel() ?? Promise.resolve(idleDownloadSnapshot())
-  }
-
-  retry(): Promise<DownloadSnapshot> {
-    return this.current?.retry() ?? Promise.resolve(idleDownloadSnapshot())
-  }
-
-  snapshot(): DownloadSnapshot {
-    return this.current?.getSnapshot() ?? idleDownloadSnapshot()
-  }
-
-  hasActiveJob(): boolean {
-    return this.current?.isActive() ?? false
-  }
-
-  async cancelForQuit(): Promise<void> {
-    if (this.current?.isActive()) {
-      await this.current.cancel()
-    }
   }
 }
 

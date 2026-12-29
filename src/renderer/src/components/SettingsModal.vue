@@ -128,9 +128,9 @@ function save(): void {
           <Label>保存目录</Label>
           <div
             class="mt-1.5 flex h-9 items-center truncate rounded-lg border border-input bg-background/45 px-2.5 font-mono text-[10px] text-muted-foreground"
-            :title="settings.outputDir"
+            :title="settings.outputDir || '系统下载目录'"
           >
-            {{ settings.outputDir || '每次由保存对话框决定' }}
+            {{ settings.outputDir || '系统下载目录（未设置 outputDir 时）' }}
           </div>
         </div>
       </div>
@@ -161,7 +161,7 @@ function save(): void {
         <div class="flex items-start gap-2">
           <MonitorCog class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
           <p class="text-[10px] leading-5 text-muted-foreground">
-            当前支持 macOS arm64 与 Windows x64；单活动任务、无后台下载和跨重启续传。
+            当前支持 macOS arm64 与 Windows x64；支持多任务并发，无后台下载和跨重启续传。
             设置文件位于 Electron 的 userData 目录。
           </p>
         </div>

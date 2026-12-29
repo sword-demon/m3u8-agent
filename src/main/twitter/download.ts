@@ -5,7 +5,6 @@ import { dirname } from 'node:path'
 import { finished } from 'node:stream/promises'
 import {
   TWITTER_USER_AGENT,
-  idleTwitterDownloadSnapshot,
   type StartTwitterDownloadRequest,
   type TwitterDownloadEvent,
   type TwitterDownloadSnapshot
@@ -476,54 +475,6 @@ export class TwitterDownloadJob {
   private emitNow(): void {
     this.updatedAt = Date.now()
     this.emit({ type: 'snapshot', snapshot: this.getSnapshot() })
-  }
-}
-
-export class TwitterDownloadManager {
-  private current: TwitterDownloadJob | null = null
-  private readonly emit: (event: TwitterDownloadEvent) => void
-
-  constructor(emit: (event: TwitterDownloadEvent) => void) {
-    this.emit = emit
-  }
-
-  start(request: StartTwitterDownloadRequest): TwitterDownloadSnapshot {
-    if (this.current?.isActive()) {
-      throw new Error('已有下载任务正在进行')
-    }
-    this.current = new TwitterDownloadJob(request, this.emit)
-    void this.current.start()
-    return this.current.getSnapshot()
-  }
-
-  pause(): Promise<TwitterDownloadSnapshot> {
-    return this.current?.pause() ?? Promise.resolve(idleTwitterDownloadSnapshot())
-  }
-
-  resume(): Promise<TwitterDownloadSnapshot> {
-    return this.current?.resume() ?? Promise.resolve(idleTwitterDownloadSnapshot())
-  }
-
-  cancel(): Promise<TwitterDownloadSnapshot> {
-    return this.current?.cancel() ?? Promise.resolve(idleTwitterDownloadSnapshot())
-  }
-
-  retry(): Promise<TwitterDownloadSnapshot> {
-    return this.current?.retry() ?? Promise.resolve(idleTwitterDownloadSnapshot())
-  }
-
-  snapshot(): TwitterDownloadSnapshot {
-    return this.current?.getSnapshot() ?? idleTwitterDownloadSnapshot()
-  }
-
-  hasActiveJob(): boolean {
-    return this.current?.isActive() ?? false
-  }
-
-  async cancelForQuit(): Promise<void> {
-    if (this.current?.isActive()) {
-      await this.current.cancel()
-    }
   }
 }
 

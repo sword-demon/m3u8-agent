@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { extname, join, normalize } from 'node:path'
@@ -504,94 +504,173 @@ page.on('pageerror', (error) => {
   consoleErrors.push(error.message)
 })
 
+let originalSettings = null
+
 try {
   await page.waitForSelector('text=M3U8 Agent')
+  originalSettings = await page.evaluate(() => window.api.getSettings())
+  const downloadsDir = join(fixtureDir, 'outputs')
+  await mkdir(downloadsDir, { recursive: true })
+  await page.evaluate(
+    async ({ outputDir }) => {
+      await window.api.updateSettings({ outputDir, concurrency: 4 })
+    },
+    { outputDir: downloadsDir }
+  )
+
+  const tweetSourcePath = join(fixtureDir, 'tweet.mp4')
+  const tweet2SourcePath = join(fixtureDir, 'tweet2.mp4')
+  const tweetSourceSize = (await stat(tweetSourcePath)).size
+  const tweet2SourceSize = (await stat(tweet2SourcePath)).size
+
+  const listTasks = () => page.evaluate(() => window.api.listTasks())
+  const findTask = async (taskId) =>
+    (await listTasks()).find((task) => task.taskId === taskId)
+  const submitTask = (request) =>
+    page.evaluate((payload) => window.api.submitTask(payload), request)
+
+  const waitForNewTask = async (url, knownIds, timeoutMs = 10_000) => {
+    let found = null
+    await waitFor(async () => {
+      const tasks = await listTasks()
+      found = tasks.find(
+        (task) => task.sourceUrl === url && !knownIds.has(task.taskId)
+      )
+      return Boolean(found)
+    }, timeoutMs)
+    return found
+  }
+
+  const waitForTaskStatus = async (taskId, status, timeoutMs = 30_000) => {
+    let last = null
+    await waitFor(async () => {
+      last = await findTask(taskId)
+      return Boolean(last && last.status === status)
+    }, timeoutMs)
+    return last
+  }
+
+  const waitForTaskDone = async (taskId, timeoutMs = 60_000) => {
+    let last = null
+    await waitFor(async () => {
+      const task = await findTask(taskId)
+      if (!task) {
+        return false
+      }
+      last = task
+      if (task.status === 'failed' || task.status === 'cancelled') {
+        throw new Error(
+          `task ${taskId} ${task.status}: ${task.error || task.message}`
+        )
+      }
+      return task.status === 'completed'
+    }, timeoutMs)
+    return last
+  }
+
+  const submitUrlViaUi = async (url) => {
+    await page.locator('input[placeholder*="m3u8"]').fill(url)
+    const submit = page.getByRole('button', { name: '解析链接' })
+    await submit.waitFor({ state: 'visible', timeout: 10_000 })
+    await page.waitForFunction(
+      () => {
+        const button = Array.from(document.querySelectorAll('button')).find(
+          (item) => (item.textContent || '').trim() === '解析链接'
+        )
+        return Boolean(button && !button.disabled)
+      },
+      null,
+      { timeout: 10_000 }
+    )
+    await submit.click()
+  }
+
+  const selectTask = async (taskId) => {
+    await page
+      .locator(`[data-testid="task-item"][data-task-id="${taskId}"]`)
+      .click()
+    await page.waitForFunction(
+      (id) =>
+        document.querySelector('[data-testid="task-detail"]')?.getAttribute(
+          'data-task-id'
+        ) === id,
+      taskId,
+      { timeout: 10_000 }
+    )
+  }
+
+  const fileExists = (filePath) =>
+    stat(filePath)
+      .then(() => true)
+      .catch(() => false)
+
+  const probeDuration = (filePath) => {
+    const value = Number(
+      run('ffprobe', [
+        '-v',
+        'error',
+        '-show_entries',
+        'format=duration',
+        '-of',
+        'default=nw=1:nk=1',
+        filePath
+      ]).trim()
+    )
+    if (!Number.isFinite(value)) {
+      throw new Error(`unexpected MP4 duration for ${filePath}`)
+    }
+    return value
+  }
+
+  // --- 1. 单个 HLS 任务：UI 提交、自动下载、详情视图与本地播放 ---
   await page.getByRole('button', { name: /请求头/ }).click()
   await page.locator('input[placeholder="https://example.com/"]').fill(referer)
   await page.getByRole('button', { name: '应用请求头' }).click()
-  await page.locator('input[placeholder*="m3u8"]').fill(`${baseUrl}/master.m3u8`)
-  await page.getByRole('button', { name: '解析链接' }).click()
-  await page.waitForSelector('h2', { timeout: 15_000 })
 
-  await page.getByRole('tab', { name: /切片/ }).click()
-  await page.waitForSelector('text=Segment 1', { timeout: 15_000 })
-  await page.getByText('Segment 1', { exact: true }).click()
-  await page.waitForSelector('text=Media Sequence', { timeout: 5_000 })
-  await page.waitForTimeout(1_000)
-  await page.screenshot({ path: '/tmp/m3u8-agent-segments.png' })
-
-  await page.getByRole('tab', { name: /密钥与请求/ }).click()
-  await page.waitForSelector('text=Content Key', { timeout: 15_000 })
-  const revealButton = page.getByRole('button', { name: '显示密钥' }).first()
-  if (await revealButton.count()) {
-    await revealButton.click()
+  const hlsUrl = `${baseUrl}/master.m3u8`
+  await submitUrlViaUi(hlsUrl)
+  const hlsCreated = await waitForNewTask(hlsUrl, new Set())
+  const hlsTaskId = hlsCreated.taskId
+  await page.waitForSelector('[data-testid="task-detail"]', {
+    timeout: 15_000
+  })
+  const hlsDone = await waitForTaskDone(hlsTaskId, 60_000)
+  const outputPath = hlsDone.outputPath
+  if (!outputPath || !outputPath.startsWith(`${downloadsDir}/`)) {
+    throw new Error(`unexpected HLS output path: ${outputPath}`)
   }
-  await page.waitForSelector(`text=${KEY_HEX}`, { timeout: 10_000 })
-  await page.waitForTimeout(1_000)
-  await page.screenshot({ path: '/tmp/m3u8-agent-keys.png' })
-
-  await page.getByRole('tab', { name: /预览/ }).click()
-  await page.waitForSelector('video', { timeout: 10_000 })
-  await page.waitForTimeout(1_500)
-  const previewError = await page
-    .getByText('预览失败', { exact: true })
-    .count()
-  if (previewError > 0) {
-    const previewDetail = await page
-      .getByText('预览失败', { exact: true })
-      .locator('xpath=..')
-      .innerText()
-      .catch(() => '')
-    await page.screenshot({ path: '/tmp/m3u8-agent-preview-fail.png' })
-    throw new Error(
-      `HLS preview failed\n${previewDetail}\nconsole=${JSON.stringify(
-        consoleErrors
-      )}\nmain=${mainLogs.join('').slice(-4000)}`
-    )
+  if (!outputPath.endsWith('.mp4')) {
+    throw new Error(`HLS output is not an MP4: ${outputPath}`)
   }
-
-  const outputPath = join(fixtureDir, 'smoke-output.mp4')
-  await app.evaluate(
-    ({ dialog }, filePath) => {
-      dialog.showSaveDialog = async () => ({
-        canceled: false,
-        filePath
-      })
-    },
-    outputPath
-  )
-  await page.getByRole('button', { name: '开始下载' }).click()
-
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getDownloadSnapshot()
-    )
-    if (snapshot.status === 'failed' || snapshot.status === 'cancelled') {
-      throw new Error(snapshot.error || `download ${snapshot.status}`)
-    }
-    return snapshot.status === 'completed'
-  }, 60_000)
-
   const outputInfo = await stat(outputPath)
   if (outputInfo.size <= 0) {
     throw new Error('output MP4 is empty')
   }
-  const probe = run('ffprobe', [
-    '-v',
-    'error',
-    '-show_entries',
-    'format=duration',
-    '-of',
-    'default=nw=1:nk=1',
-    outputPath
-  ])
-  const duration = Number(probe.trim())
-  if (!Number.isFinite(duration) || duration < 3) {
-    throw new Error(`unexpected MP4 duration: ${probe}`)
+  const duration = probeDuration(outputPath)
+  if (duration < 3) {
+    throw new Error(`unexpected MP4 duration: ${duration}`)
   }
 
-  await page.waitForSelector('text=已完成', { timeout: 15_000 })
-  await page.getByRole('button', { name: '在应用内播放' }).click()
+  await page.waitForSelector(
+    `[data-testid="task-item"][data-task-id="${hlsTaskId}"][data-status="completed"]`,
+    { timeout: 15_000 }
+  )
+  await page.waitForSelector('[data-testid="task-detail"] h2', {
+    timeout: 15_000
+  })
+  await page.waitForSelector('text=Segment 1', { timeout: 15_000 })
+  await page.getByText('Segment 1', { exact: true }).first().click()
+  await page.waitForSelector('text=Media Sequence', { timeout: 5_000 })
+  await page.waitForSelector('video', { timeout: 10_000 })
+  await page.waitForTimeout(1_500)
+  if ((await page.getByText('预览失败', { exact: true }).count()) > 0) {
+    throw new Error(
+      `HLS preview failed\nconsole=${JSON.stringify(
+        consoleErrors
+      )}\nmain=${mainLogs.join('').slice(-4000)}`
+    )
+  }
+  await page.locator('[data-testid="task-play-local"]').click()
   await page.waitForFunction(
     () => document.querySelector('video')?.src.startsWith('m3u8-media://'),
     null,
@@ -599,252 +678,404 @@ try {
   )
   await page.screenshot({ path: '/tmp/m3u8-agent-e2e.png' })
 
-  const inspectResult = await page.evaluate(
-    async ({ url, referer }) =>
-      await window.api.inspect({
-        url,
-        headers: { referer }
-      }),
-    { url: `${baseUrl}/master.m3u8`, referer }
+  // --- 2. 单个推文任务：UI 提交、详情面板与输出校验 ---
+  const knownBeforeTweet = new Set((await listTasks()).map((task) => task.taskId))
+  await submitUrlViaUi(tweetStatusUrl)
+  const tweetCreated = await waitForNewTask(tweetStatusUrl, knownBeforeTweet)
+  const tweetTaskId = tweetCreated.taskId
+  await page.waitForFunction(
+    (id) =>
+      document.querySelector('[data-testid="task-detail"]')?.getAttribute(
+        'data-task-id'
+      ) === id,
+    tweetTaskId,
+    { timeout: 10_000 }
   )
-  const compatiblePath = join(fixtureDir, 'smoke-compatible.mp4')
-  await page.evaluate(
-    async ({ sessionId, outputPath }) =>
-      await window.api.startDownload({
-        sessionId,
-        outputPath,
-        concurrency: 2,
-        transcodeMode: 'compatible'
-      }),
-    { sessionId: inspectResult.sessionId, outputPath: compatiblePath }
+  await page.waitForSelector('[data-testid="twitter-result"]', {
+    timeout: 15_000
+  })
+  await page.waitForSelector('text=@fixtureuser', { timeout: 10_000 })
+  await page.waitForSelector(
+    'text=Fixture tweet body for the Twitter download smoke test.',
+    { timeout: 10_000 }
   )
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getDownloadSnapshot()
+  await page.waitForSelector('[data-testid="twitter-variant-select"]', {
+    timeout: 10_000
+  })
+  const tweetVariantOptions = await page
+    .locator('[data-testid="twitter-variant-select"] option')
+    .evaluateAll((options) =>
+      options.map((option) => ({
+        value: option.value,
+        label: option.textContent || ''
+      }))
     )
-    if (snapshot.status === 'failed' || snapshot.status === 'cancelled') {
-      throw new Error(snapshot.error || `transcode ${snapshot.status}`)
-    }
-    return snapshot.status === 'completed'
-  }, 90_000)
-  const compatibleInfo = await stat(compatiblePath)
-  const codecs = run('ffprobe', [
+  if (
+    tweetVariantOptions.length !== 2 ||
+    !/720/.test(tweetVariantOptions[0].label)
+  ) {
+    throw new Error(
+      `unexpected tweet variants: ${JSON.stringify(tweetVariantOptions)}`
+    )
+  }
+  const tweetDone = await waitForTaskDone(tweetTaskId, 60_000)
+  const tweetPath = tweetDone.outputPath
+  if (!tweetPath || !tweetPath.endsWith('fixtureuser_1900000000000000001_720p_1.mp4')) {
+    throw new Error(`unexpected tweet output path: ${tweetPath}`)
+  }
+  const tweetInfo = await stat(tweetPath)
+  if (tweetInfo.size !== tweetSourceSize) {
+    throw new Error(
+      `tweet download size ${tweetInfo.size} != source ${tweetSourceSize}`
+    )
+  }
+  const tweetDuration = probeDuration(tweetPath)
+  if (tweetDuration < 3) {
+    throw new Error(`unexpected tweet MP4 duration: ${tweetDuration}`)
+  }
+  const tweetStreams = run('ffprobe', [
     '-v',
     'error',
     '-show_entries',
-    'stream=codec_name',
+    'stream=codec_type',
     '-of',
     'csv=p=0',
-    compatiblePath
+    tweetPath
   ])
     .trim()
     .split(/\s+/)
-  if (!codecs.includes('h264') || !codecs.includes('aac')) {
-    throw new Error(`unexpected transcode codecs: ${codecs.join(',')}`)
+  if (!tweetStreams.includes('video') || !tweetStreams.includes('audio')) {
+    throw new Error(`unexpected tweet MP4 streams: ${tweetStreams.join(',')}`)
+  }
+  await page.locator('[data-testid="task-play-local"]').click()
+  await page.waitForFunction(
+    () => document.querySelector('video')?.src.startsWith('m3u8-media://'),
+    null,
+    { timeout: 10_000 }
+  )
+  await page.screenshot({ path: '/tmp/m3u8-agent-twitter.png' })
+
+  // --- 3. 推文解析错误映射 ---
+  const terminalIds = new Set()
+  const expectTweetError = async (suffix, expected) => {
+    const snapshot = await submitTask({
+      kind: 'tweet',
+      url: `https://x.com/fixtureuser/status/${suffix}`
+    })
+    const failed = await waitForTaskStatus(snapshot.taskId, 'failed', 15_000)
+    const text = `${failed.error || ''} ${failed.message || ''}`
+    if (!text.includes(expected)) {
+      throw new Error(`tweet ${suffix} error mismatch: ${text}`)
+    }
+    terminalIds.add(snapshot.taskId)
+  }
+  await expectTweetError('404', '推文不存在')
+  await expectTweetError('9999', '已被作者删除')
+  await expectTweetError('7777', '不包含视频')
+
+  // --- 4. 并发任务：HLS 与推文同时下载并全部完成 ---
+  segmentDelayMs = 400
+  tweetChunkDelayMs = 300
+  const concurrentHls = await submitTask({
+    kind: 'hls',
+    url: `${baseUrl}/fmp4-master.m3u8`,
+    headers: { referer }
+  })
+  const concurrentTweet = await submitTask({
+    kind: 'tweet',
+    url: tweetStatusUrl
+  })
+  let sawBothDownloading = false
+  let concurrentHlsDone = null
+  let concurrentTweetDone = null
+  await waitFor(async () => {
+    const tasks = await listTasks()
+    const hlsTask = tasks.find((task) => task.taskId === concurrentHls.taskId)
+    const tweetTask = tasks.find(
+      (task) => task.taskId === concurrentTweet.taskId
+    )
+    for (const task of [hlsTask, tweetTask]) {
+      if (task && (task.status === 'failed' || task.status === 'cancelled')) {
+        throw new Error(
+          `concurrent task ${task.taskId} ${task.status}: ${
+            task.error || task.message
+          }`
+        )
+      }
+    }
+    if (hlsTask?.status === 'downloading' && tweetTask?.status === 'downloading') {
+      sawBothDownloading = true
+    }
+    if (hlsTask?.status === 'completed') {
+      concurrentHlsDone = hlsTask
+    }
+    if (tweetTask?.status === 'completed') {
+      concurrentTweetDone = tweetTask
+    }
+    return Boolean(concurrentHlsDone && concurrentTweetDone)
+  }, 90_000)
+  if (!sawBothDownloading) {
+    throw new Error('two tasks were not downloading concurrently')
+  }
+  const fmp4Path = concurrentHlsDone.outputPath
+  const fmp4Duration = probeDuration(fmp4Path)
+  if (fmp4Duration < 3) {
+    throw new Error(`fMP4 output invalid: ${fmp4Duration}`)
+  }
+  const fmp4Result = await page.evaluate(
+    (taskId) => window.api.getTaskResult(taskId),
+    concurrentHls.taskId
+  )
+  if (
+    fmp4Result.kind !== 'hls' ||
+    fmp4Result.result.container !== 'fmp4' ||
+    !fmp4Result.result.segments[0]?.map
+  ) {
+    throw new Error('fMP4 fixture was not recognized')
+  }
+  const concurrentTweetInfo = await stat(concurrentTweetDone.outputPath)
+  if (concurrentTweetInfo.size !== tweetSourceSize) {
+    throw new Error(
+      `concurrent tweet size ${concurrentTweetInfo.size} != source ${tweetSourceSize}`
+    )
+  }
+  segmentDelayMs = 0
+  tweetChunkDelayMs = 0
+
+  // --- 5. HLS 暂停/继续（UI） ---
+  await page.evaluate(async () => {
+    await window.api.updateSettings({ concurrency: 2 })
+  })
+  segmentDelayMs = 800
+  const lifecycle = await submitTask({
+    kind: 'hls',
+    url: hlsUrl,
+    headers: { referer }
+  })
+  await waitFor(async () => {
+    const task = await findTask(lifecycle.taskId)
+    return Boolean(
+      task &&
+        task.status === 'downloading' &&
+        task.totalSegments > 0 &&
+        (task.completedSegments ?? 0) < task.totalSegments
+    )
+  }, 15_000)
+  await selectTask(lifecycle.taskId)
+  await page.locator('[data-testid="task-pause"]').click()
+  const paused = await waitForTaskStatus(lifecycle.taskId, 'paused', 15_000)
+  if (
+    paused.totalSegments === undefined ||
+    (paused.completedSegments ?? 0) >= paused.totalSegments
+  ) {
+    throw new Error('pause finished before it could be observed')
+  }
+  await page.waitForSelector(
+    '[data-testid="task-detail"][data-status="paused"]',
+    { timeout: 10_000 }
+  )
+  await page.locator('[data-testid="task-resume"]').click()
+  const lifecycleDone = await waitForTaskDone(lifecycle.taskId, 60_000)
+  const lifecycleDuration = probeDuration(lifecycleDone.outputPath)
+  if (lifecycleDuration < 3) {
+    throw new Error(`pause/resume output invalid: ${lifecycleDuration}`)
+  }
+  segmentDelayMs = 0
+  await page.evaluate(async () => {
+    await window.api.updateSettings({ concurrency: 4 })
+  })
+
+  // --- 6. 取消一个下载中的任务，另一个继续并完成 ---
+  segmentDelayMs = 700
+  tweetChunkDelayMs = 200
+  const cancelTarget = await submitTask({
+    kind: 'hls',
+    url: hlsUrl,
+    headers: { referer }
+  })
+  await waitForTaskStatus(cancelTarget.taskId, 'downloading', 15_000)
+  const survivor = await submitTask({ kind: 'tweet', url: tweetStatusUrl })
+  await waitForTaskStatus(survivor.taskId, 'downloading', 15_000)
+  await selectTask(cancelTarget.taskId)
+  await page.locator('[data-testid="task-cancel"]').click()
+  const cancelled = await waitForTaskStatus(
+    cancelTarget.taskId,
+    'cancelled',
+    15_000
+  )
+  if (cancelled.outputPath && (await fileExists(cancelled.outputPath))) {
+    throw new Error('cancelled download left a final output file')
+  }
+  const survivorDone = await waitForTaskDone(survivor.taskId, 60_000)
+  const survivorSize = (await stat(survivorDone.outputPath)).size
+  if (survivorSize !== tweetSourceSize) {
+    throw new Error(
+      `survivor tweet size ${survivorSize} != source ${tweetSourceSize}`
+    )
+  }
+  segmentDelayMs = 0
+  tweetChunkDelayMs = 0
+
+  // --- 7. 推文暂停/继续、Range 回退与取消清理 ---
+  tweetChunkDelayMs = 200
+  const tweetPauseSnapshot = await submitTask({
+    kind: 'tweet',
+    url: tweetStatusUrl
+  })
+  await waitFor(async () => {
+    const task = await findTask(tweetPauseSnapshot.taskId)
+    return Boolean(
+      task && task.status === 'downloading' && task.bytesDownloaded > 0
+    )
+  }, 15_000)
+  await page.evaluate(
+    (taskId) => window.api.pauseTask(taskId),
+    tweetPauseSnapshot.taskId
+  )
+  const tweetPaused = await waitForTaskStatus(
+    tweetPauseSnapshot.taskId,
+    'paused',
+    15_000
+  )
+  const tweetPartSize = await stat(`${tweetPaused.outputPath}.part`)
+    .then((info) => info.size)
+    .catch(() => 0)
+  if (tweetPartSize <= 0) {
+    throw new Error('tweet pause left no .part file')
+  }
+  if (
+    tweetPaused.totalBytes !== undefined &&
+    tweetPaused.bytesDownloaded >= tweetPaused.totalBytes
+  ) {
+    throw new Error('tweet pause finished before it could be observed')
+  }
+  await page.evaluate(
+    (taskId) => window.api.resumeTask(taskId),
+    tweetPauseSnapshot.taskId
+  )
+  const tweetPauseDone = await waitForTaskDone(
+    tweetPauseSnapshot.taskId,
+    60_000
+  )
+  const tweetPauseDuration = probeDuration(tweetPauseDone.outputPath)
+  if (tweetPauseDuration < 3) {
+    throw new Error(`tweet pause/resume output invalid: ${tweetPauseDuration}`)
+  }
+  if (tweetRangeStarts.length === 0) {
+    throw new Error('tweet resume did not issue a ranged request')
+  }
+  const tweetPauseSize = (await stat(tweetPauseDone.outputPath)).size
+  if (tweetPauseSize !== tweetSourceSize) {
+    throw new Error(
+      `resumed tweet size ${tweetPauseSize} != source ${tweetSourceSize}`
+    )
   }
 
-  serveWrongKey = true
-  const wrongKeyResult = await page.evaluate(
-    async ({ url, referer }) =>
-      await window.api.inspect({
-        url,
-        headers: { referer }
-      }),
-    { url: `${baseUrl}/master.m3u8`, referer }
+  tweetIgnoreRange = true
+  const tweet200Snapshot = await submitTask({
+    kind: 'tweet',
+    url: tweetStatusUrl
+  })
+  const rangeStartsBefore = tweetRangeStarts.length
+  await waitFor(async () => {
+    const task = await findTask(tweet200Snapshot.taskId)
+    return Boolean(
+      task && task.status === 'downloading' && task.bytesDownloaded > 0
+    )
+  }, 15_000)
+  await page.evaluate(
+    (taskId) => window.api.pauseTask(taskId),
+    tweet200Snapshot.taskId
   )
-  if (wrongKeyResult.keys.some((key) => key.keyHex === KEY_HEX)) {
+  await waitForTaskStatus(tweet200Snapshot.taskId, 'paused', 15_000)
+  await page.evaluate(
+    (taskId) => window.api.resumeTask(taskId),
+    tweet200Snapshot.taskId
+  )
+  const tweet200Done = await waitForTaskDone(tweet200Snapshot.taskId, 60_000)
+  const tweet200Size = (await stat(tweet200Done.outputPath)).size
+  if (tweet200Size !== tweetSourceSize) {
+    throw new Error(
+      `200-range resume size ${tweet200Size} != source ${tweetSourceSize}`
+    )
+  }
+  if (tweetRangeStarts.length !== rangeStartsBefore) {
+    throw new Error('fixture unexpectedly honoured Range during the 200 case')
+  }
+  tweetIgnoreRange = false
+
+  const tweetCancelSnapshot = await submitTask({
+    kind: 'tweet',
+    url: tweetStatusUrl
+  })
+  await waitFor(async () => {
+    const task = await findTask(tweetCancelSnapshot.taskId)
+    return Boolean(
+      task && task.status === 'downloading' && task.bytesDownloaded > 0
+    )
+  }, 15_000)
+  await page.evaluate(
+    (taskId) => window.api.cancelTask(taskId),
+    tweetCancelSnapshot.taskId
+  )
+  const tweetCancelled = await waitForTaskStatus(
+    tweetCancelSnapshot.taskId,
+    'cancelled',
+    15_000
+  )
+  if (
+    (await fileExists(tweetCancelled.outputPath)) ||
+    (await fileExists(`${tweetCancelled.outputPath}.part`))
+  ) {
+    throw new Error('cancelled tweet download left files behind')
+  }
+  tweetChunkDelayMs = 0
+
+  // --- 8. 密钥覆盖后重试 ---
+  serveWrongKey = true
+  const overrideTask = await submitTask({
+    kind: 'hls',
+    url: hlsUrl,
+    headers: { referer }
+  })
+  await waitForTaskStatus(overrideTask.taskId, 'failed', 30_000)
+  const overrideResult = await page.evaluate(
+    (taskId) => window.api.getTaskResult(taskId),
+    overrideTask.taskId
+  )
+  if (overrideResult.kind !== 'hls') {
+    throw new Error('key override task produced a non-HLS result')
+  }
+  if (overrideResult.result.keys.some((key) => key.keyHex === KEY_HEX)) {
     throw new Error('fixture did not return the intentionally wrong key')
   }
-  const overriddenResult = await page.evaluate(
+  const overridden = await page.evaluate(
     async ({ sessionId, keyUri, keyHex }) =>
       await window.api.setKeyOverrides({
         sessionId,
         overrides: [{ keyUri, keyHex }]
       }),
     {
-      sessionId: wrongKeyResult.sessionId,
-      keyUri: wrongKeyResult.keys[0].uri,
+      sessionId: overrideResult.result.sessionId,
+      keyUri: overrideResult.result.keys[0].uri,
       keyHex: KEY_HEX
     }
   )
-  if (!overriddenResult.keys.every((key) => key.overridden)) {
+  if (!overridden.keys.every((key) => key.overridden)) {
     throw new Error('manual key override was not applied to all keys')
   }
-  const overridePath = join(fixtureDir, 'smoke-override.mp4')
   await page.evaluate(
-    async ({ sessionId, outputPath }) =>
-      await window.api.startDownload({
-        sessionId,
-        outputPath,
-        concurrency: 2,
-        transcodeMode: 'remux'
-      }),
-    { sessionId: wrongKeyResult.sessionId, outputPath: overridePath }
+    (taskId) => window.api.retryTask(taskId),
+    overrideTask.taskId
   )
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getDownloadSnapshot()
-    )
-    if (snapshot.status === 'failed' || snapshot.status === 'cancelled') {
-      throw new Error(snapshot.error || `override ${snapshot.status}`)
-    }
-    return snapshot.status === 'completed'
-  }, 60_000)
-  const overrideDuration = Number(
-    run('ffprobe', [
-      '-v',
-      'error',
-      '-show_entries',
-      'format=duration',
-      '-of',
-      'default=nw=1:nk=1',
-      overridePath
-    ])
-  )
-  if (!Number.isFinite(overrideDuration) || overrideDuration < 3) {
+  const overrideDone = await waitForTaskDone(overrideTask.taskId, 60_000)
+  const overrideDuration = probeDuration(overrideDone.outputPath)
+  if (overrideDuration < 3) {
     throw new Error(`manual override output invalid: ${overrideDuration}`)
   }
   serveWrongKey = false
 
-  segmentDelayMs = 700
-  const lifecycleResult = await page.evaluate(
-    async ({ url, referer }) =>
-      await window.api.inspect({
-        url,
-        headers: { referer }
-      }),
-    { url: `${baseUrl}/master.m3u8`, referer }
-  )
-  const lifecyclePath = join(fixtureDir, 'smoke-pause-resume.mp4')
-  await page.evaluate(
-    async ({ sessionId, outputPath }) =>
-      await window.api.startDownload({
-        sessionId,
-        outputPath,
-        concurrency: 1,
-        transcodeMode: 'remux'
-      }),
-    { sessionId: lifecycleResult.sessionId, outputPath: lifecyclePath }
-  )
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getDownloadSnapshot()
-    )
-    return snapshot.status === 'downloading' && snapshot.totalSegments > 0
-  }, 10_000)
-  await page.evaluate(async () => await window.api.pauseDownload())
-  const pausedSnapshot = await page.evaluate(
-    async () => await window.api.getDownloadSnapshot()
-  )
-  if (pausedSnapshot.status !== 'paused') {
-    throw new Error(`pause did not settle: ${pausedSnapshot.status}`)
-  }
-  if (pausedSnapshot.completedSegments >= pausedSnapshot.totalSegments) {
-    throw new Error('pause finished before it could be observed')
-  }
-  await page.evaluate(async () => await window.api.resumeDownload())
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getDownloadSnapshot()
-    )
-    if (snapshot.status === 'failed' || snapshot.status === 'cancelled') {
-      throw new Error(snapshot.error || `resume ${snapshot.status}`)
-    }
-    return snapshot.status === 'completed'
-  }, 60_000)
-  const lifecycleDuration = Number(
-    run('ffprobe', [
-      '-v',
-      'error',
-      '-show_entries',
-      'format=duration',
-      '-of',
-      'default=nw=1:nk=1',
-      lifecyclePath
-    ])
-  )
-  if (!Number.isFinite(lifecycleDuration) || lifecycleDuration < 3) {
-    throw new Error(`pause/resume output invalid: ${lifecycleDuration}`)
-  }
-
-  const cancelPath = join(fixtureDir, 'smoke-cancelled.mp4')
-  await page.evaluate(
-    async ({ sessionId, outputPath }) =>
-      await window.api.startDownload({
-        sessionId,
-        outputPath,
-        concurrency: 1,
-        transcodeMode: 'remux'
-      }),
-    { sessionId: lifecycleResult.sessionId, outputPath: cancelPath }
-  )
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getDownloadSnapshot()
-    )
-    return snapshot.status === 'downloading'
-  }, 10_000)
-  await page.evaluate(async () => await window.api.cancelDownload())
-  const cancelledSnapshot = await page.evaluate(
-    async () => await window.api.getDownloadSnapshot()
-  )
-  if (cancelledSnapshot.status !== 'cancelled') {
-    throw new Error(`cancel did not settle: ${cancelledSnapshot.status}`)
-  }
-  const cancelledExists = await stat(cancelPath)
-    .then(() => true)
-    .catch(() => false)
-  if (cancelledExists) {
-    throw new Error('cancelled download left a final output file')
-  }
-  segmentDelayMs = 0
-
-  const fmp4Result = await page.evaluate(
-    async ({ url, referer }) =>
-      await window.api.inspect({
-        url,
-        headers: { referer }
-      }),
-    { url: `${baseUrl}/fmp4-master.m3u8`, referer }
-  )
-  if (fmp4Result.container !== 'fmp4' || !fmp4Result.segments[0]?.map) {
-    throw new Error('fMP4 fixture was not recognized')
-  }
-  const fmp4Path = join(fixtureDir, 'smoke-fmp4.mp4')
-  await page.evaluate(
-    async ({ sessionId, outputPath }) =>
-      await window.api.startDownload({
-        sessionId,
-        outputPath,
-        concurrency: 2,
-        transcodeMode: 'remux'
-      }),
-    { sessionId: fmp4Result.sessionId, outputPath: fmp4Path }
-  )
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getDownloadSnapshot()
-    )
-    if (snapshot.status === 'failed' || snapshot.status === 'cancelled') {
-      throw new Error(snapshot.error || `fmp4 ${snapshot.status}`)
-    }
-    return snapshot.status === 'completed'
-  }, 60_000)
-  const fmp4Duration = Number(
-    run('ffprobe', [
-      '-v',
-      'error',
-      '-show_entries',
-      'format=duration',
-      '-of',
-      'default=nw=1:nk=1',
-      fmp4Path
-    ])
-  )
-  if (!Number.isFinite(fmp4Duration) || fmp4Duration < 3) {
-    throw new Error(`fMP4 output invalid: ${fmp4Duration}`)
-  }
-
+  // --- 9. 设置弹窗主题与布局溢出检查 ---
   await page.locator('header button[aria-label="设置"]').click()
   let settingsDialog = page.getByRole('dialog')
   await settingsDialog.locator('select').nth(0).selectOption('dark')
@@ -881,9 +1112,9 @@ try {
     throw new Error(`horizontal overflow detected: ${JSON.stringify(layout)}`)
   }
 
+  await selectTask(tweetTaskId)
   await app.evaluate(({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows()[0]
-    window.setSize(1080, 720)
+    BrowserWindow.getAllWindows()[0].setSize(1080, 720)
   })
   await page.waitForTimeout(500)
   const smallLayout = await page.evaluate(() => {
@@ -908,527 +1139,42 @@ try {
     )
   }
   await page.screenshot({ path: '/tmp/m3u8-agent-1080.png' })
-
-  // --- Twitter / X 推文视频 ---
-  await app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()[0].setSize(1440, 920)
-  })
-  await page.waitForTimeout(400)
-
-  const inspectErrorMessage = async (target) =>
-    page.evaluate(async (tweetUrl) => {
-      try {
-        await window.api.inspectTweet({ url: tweetUrl })
-        return ''
-      } catch (error) {
-        return String(error && error.message ? error.message : error)
-      }
-    }, target)
-
-  if (!(await inspectErrorMessage('https://x.com/fixtureuser/status/404')).includes('推文不存在')) {
-    throw new Error('404 tweet was not mapped to 推文不存在')
-  }
-  if (!(await inspectErrorMessage('https://x.com/fixtureuser/status/9999')).includes('已被作者删除')) {
-    throw new Error('deleted tweet was not mapped to 已被作者删除')
-  }
-  if (!(await inspectErrorMessage('https://x.com/fixtureuser/status/7777')).includes('不包含视频')) {
-    throw new Error('media-less tweet was not mapped to 不包含视频')
-  }
-
-  await page.locator('input[placeholder*="m3u8"]').fill(tweetStatusUrl)
-  await page.getByRole('button', { name: '解析链接' }).click()
-  await page.waitForSelector('[data-testid="twitter-result"]', {
-    timeout: 15_000
-  })
-  await page.waitForSelector('text=@fixtureuser', { timeout: 10_000 })
-  await page.waitForSelector(
-    'text=Fixture tweet body for the Twitter download smoke test.',
-    { timeout: 10_000 }
-  )
-  await page.waitForSelector('[data-testid="twitter-variant-select"]', {
-    timeout: 10_000
-  })
-
-  const tweetVariantOptions = await page
-    .locator('[data-testid="twitter-variant-select"] option')
-    .evaluateAll((options) =>
-      options.map((option) => ({
-        value: option.value,
-        label: option.textContent || ''
-      }))
-    )
-  if (
-    tweetVariantOptions.length !== 2 ||
-    !/720/.test(tweetVariantOptions[0].label)
-  ) {
-    throw new Error(
-      `unexpected tweet variants: ${JSON.stringify(tweetVariantOptions)}`
-    )
-  }
-  await page
-    .locator('[data-testid="twitter-variant-select"]')
-    .selectOption(tweetVariantOptions[1].value)
-  await page.waitForTimeout(200)
-
-  const tweetPath = join(fixtureDir, 'smoke-tweet.mp4')
-  await app.evaluate(
-    ({ dialog }, filePath) => {
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath })
-    },
-    tweetPath
-  )
-  await page.getByRole('button', { name: '开始下载' }).click()
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getTwitterDownloadSnapshot()
-    )
-    if (snapshot.status === 'failed' || snapshot.status === 'cancelled') {
-      throw new Error(snapshot.error || `tweet download ${snapshot.status}`)
-    }
-    return snapshot.status === 'completed'
-  }, 60_000)
-
-  const tweetInfo = await stat(tweetPath)
-  if (tweetInfo.size <= 0) {
-    throw new Error('tweet MP4 is empty')
-  }
-  const tweetProbe = run('ffprobe', [
-    '-v',
-    'error',
-    '-show_entries',
-    'format=duration',
-    '-of',
-    'default=nw=1:nk=1',
-    tweetPath
-  ])
-  const tweetDuration = Number(tweetProbe.trim())
-  if (!Number.isFinite(tweetDuration) || tweetDuration < 3) {
-    throw new Error(`unexpected tweet MP4 duration: ${tweetProbe}`)
-  }
-  const tweetStreams = run('ffprobe', [
-    '-v',
-    'error',
-    '-show_entries',
-    'stream=codec_type',
-    '-of',
-    'csv=p=0',
-    tweetPath
-  ])
-    .trim()
-    .split(/\s+/)
-  if (!tweetStreams.includes('video') || !tweetStreams.includes('audio')) {
-    throw new Error(`unexpected tweet MP4 streams: ${tweetStreams.join(',')}`)
-  }
-
-  await page.waitForSelector('text=已完成', { timeout: 15_000 })
-  await page.getByRole('button', { name: '在应用内播放' }).click()
-  await page.waitForFunction(
-    () => document.querySelector('video')?.src.startsWith('m3u8-media://'),
-    null,
-    { timeout: 10_000 }
-  )
-  await page.screenshot({ path: '/tmp/m3u8-agent-twitter.png' })
-
-  const tweetSourcePath = join(fixtureDir, 'tweet.mp4')
-  const tweet2SourcePath = join(fixtureDir, 'tweet2.mp4')
-  const tweetSourceSize = (await stat(tweetSourcePath)).size
-  const tweet2SourceSize = (await stat(tweet2SourcePath)).size
-  if (tweetInfo.size !== tweetSourceSize) {
-    throw new Error(
-      `first tweet download size ${tweetInfo.size} != source ${tweetSourceSize}`
-    )
-  }
-
-  // B1: completed 之后在同一会话切换到第 2 个媒体并再次下载（全程走 UI）
-  await page.locator('[data-testid="twitter-media-2"]').click()
-  await page.waitForFunction(
-    () => {
-      const bar = document.querySelector(
-        '[data-testid="twitter-download-bar"]'
-      )
-      return Boolean(bar && bar.textContent?.includes('待开始'))
-    },
-    null,
-    { timeout: 10_000 }
-  )
-  if ((await page.getByRole('button', { name: '在应用内播放' }).count()) !== 0) {
-    throw new Error('stale play button after switching media')
-  }
-  if ((await page.getByRole('button', { name: '开始下载' }).count()) !== 1) {
-    throw new Error('start button did not reappear after switching media')
-  }
-  const tweetBarText = await page
-    .locator('[data-testid="twitter-download-bar"]')
-    .innerText()
-  if (tweetBarText.includes('smoke-tweet.mp4')) {
-    throw new Error('download bar still shows the previous output path')
-  }
-
-  const media2Options = await page
-    .locator('[data-testid="twitter-variant-select"] option')
-    .evaluateAll((options) =>
-      options.map((option) => ({
-        value: option.value,
-        label: option.textContent || ''
-      }))
-    )
-  if (media2Options.length !== 2 || !/1280/.test(media2Options[0].label)) {
-    throw new Error(
-      `unexpected media#2 variants: ${JSON.stringify(media2Options)}`
-    )
-  }
-  await page
-    .locator('[data-testid="twitter-variant-select"]')
-    .selectOption(media2Options[1].value)
-  await page.waitForTimeout(150)
-
-  const tweet2Path = join(fixtureDir, 'smoke-tweet-2nd.mp4')
-  await app.evaluate(
-    ({ dialog }, filePath) => {
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath })
-    },
-    tweet2Path
-  )
-  await page.getByRole('button', { name: '开始下载' }).click()
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getTwitterDownloadSnapshot()
-    )
-    if (snapshot.status === 'failed' || snapshot.status === 'cancelled') {
-      throw new Error(snapshot.error || `second tweet download ${snapshot.status}`)
-    }
-    return snapshot.status === 'completed'
-  }, 60_000)
-  const tweet2Info = await stat(tweet2Path)
-  if (tweet2Info.size !== tweet2SourceSize) {
-    throw new Error(
-      `second tweet download size ${tweet2Info.size} != source ${tweet2SourceSize}`
-    )
-  }
-  const tweet2Duration = Number(
-    run('ffprobe', [
-      '-v',
-      'error',
-      '-show_entries',
-      'format=duration',
-      '-of',
-      'default=nw=1:nk=1',
-      tweet2Path
-    ]).trim()
-  )
-  if (!Number.isFinite(tweet2Duration) || tweet2Duration < 2.5) {
-    throw new Error(`unexpected second tweet duration: ${tweet2Duration}`)
-  }
-
-  await app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()[0].setSize(1080, 720)
-  })
-  await page.waitForTimeout(400)
-  const tweetSmallLayout = await page.evaluate(() => {
-    const root = document.querySelector('#app > div')
-    return {
-      innerWidth: window.innerWidth,
-      innerHeight: window.innerHeight,
-      scrollWidth: document.documentElement.scrollWidth,
-      rootScrollLeft: root?.scrollLeft ?? 0,
-      rootScrollWidth: root?.scrollWidth ?? 0,
-      rootClientWidth: root?.clientWidth ?? 0
-    }
-  })
-  if (
-    tweetSmallLayout.scrollWidth > tweetSmallLayout.innerWidth + 1 ||
-    tweetSmallLayout.rootScrollLeft > 0 ||
-    tweetSmallLayout.rootScrollWidth > tweetSmallLayout.rootClientWidth + 1
-  ) {
-    throw new Error(
-      `tweet panel small-window overflow: ${JSON.stringify(tweetSmallLayout)}`
-    )
-  }
-  await page.screenshot({ path: '/tmp/m3u8-agent-twitter-1080.png' })
   await app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0].setSize(1440, 920)
   })
   await page.waitForTimeout(300)
 
-  const tweetDetail = await page.evaluate(
-    async (tweetUrl) => await window.api.inspectTweet({ url: tweetUrl }),
-    tweetStatusUrl
-  )
-  const tweetVariantUrl = tweetDetail.media[0].variants[0].url
-
-  const tweetPausePath = join(fixtureDir, 'smoke-tweet-pause.mp4')
-  tweetChunkDelayMs = 150
-  await page.evaluate(
-    async ({ variantUrl, outputPath }) =>
-      await window.api.startTwitterDownload({ variantUrl, outputPath }),
-    { variantUrl: tweetVariantUrl, outputPath: tweetPausePath }
-  )
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getTwitterDownloadSnapshot()
-    )
-    return snapshot.status === 'downloading' && snapshot.bytesDownloaded > 0
-  }, 10_000)
-  await page.evaluate(async () => await window.api.pauseTwitterDownload())
-  const tweetPaused = await page.evaluate(
-    async () => await window.api.getTwitterDownloadSnapshot()
-  )
-  if (tweetPaused.status !== 'paused') {
-    throw new Error(`tweet pause did not settle: ${tweetPaused.status}`)
-  }
-  const tweetPartSize = await stat(`${tweetPausePath}.part`)
-    .then((info) => info.size)
-    .catch(() => 0)
-  if (tweetPartSize <= 0) {
-    throw new Error('tweet pause left no .part file')
-  }
-  if (
-    tweetPaused.totalBytes !== undefined &&
-    tweetPaused.bytesDownloaded >= tweetPaused.totalBytes
-  ) {
-    throw new Error('tweet pause finished before it could be observed')
-  }
-  await page.evaluate(async () => await window.api.resumeTwitterDownload())
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getTwitterDownloadSnapshot()
-    )
-    if (snapshot.status === 'failed' || snapshot.status === 'cancelled') {
-      throw new Error(snapshot.error || `tweet resume ${snapshot.status}`)
-    }
-    return snapshot.status === 'completed'
-  }, 60_000)
-  const tweetPauseDuration = Number(
-    run('ffprobe', [
-      '-v',
-      'error',
-      '-show_entries',
-      'format=duration',
-      '-of',
-      'default=nw=1:nk=1',
-      tweetPausePath
-    ]).trim()
-  )
-  if (!Number.isFinite(tweetPauseDuration) || tweetPauseDuration < 3) {
-    throw new Error(`tweet pause/resume output invalid: ${tweetPauseDuration}`)
-  }
-  if (tweetRangeStarts.length === 0) {
-    throw new Error('tweet resume did not issue a ranged request')
-  }
-  const tweetPauseSize = (await stat(tweetPausePath)).size
-  if (tweetPauseSize !== tweetSourceSize) {
-    throw new Error(
-      `resumed tweet size ${tweetPauseSize} != source ${tweetSourceSize}`
-    )
-  }
-
-  const tweetCancelPath = join(fixtureDir, 'smoke-tweet-cancelled.mp4')
-  await page.evaluate(
-    async ({ variantUrl, outputPath }) =>
-      await window.api.startTwitterDownload({ variantUrl, outputPath }),
-    { variantUrl: tweetVariantUrl, outputPath: tweetCancelPath }
-  )
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getTwitterDownloadSnapshot()
-    )
-    return snapshot.status === 'downloading' && snapshot.bytesDownloaded > 0
-  }, 10_000)
-  await page.evaluate(async () => await window.api.cancelTwitterDownload())
-  const tweetCancelled = await page.evaluate(
-    async () => await window.api.getTwitterDownloadSnapshot()
-  )
-  if (tweetCancelled.status !== 'cancelled') {
-    throw new Error(`tweet cancel did not settle: ${tweetCancelled.status}`)
-  }
-  const tweetCancelLeftover = await stat(tweetCancelPath)
-    .then(() => true)
-    .catch(() => false)
-  const tweetPartLeftover = await stat(`${tweetCancelPath}.part`)
-    .then(() => true)
-    .catch(() => false)
-  if (tweetCancelLeftover || tweetPartLeftover) {
-    throw new Error('cancelled tweet download left files behind')
-  }
-
-  // 服务端忽略 Range 返回 200：暂停后继续会截断重写，最终字节数必须与源文件一致。
-  tweetIgnoreRange = true
-  const tweet200Path = join(fixtureDir, 'smoke-tweet-200.mp4')
-  const rangeStartsBefore = tweetRangeStarts.length
-  await page.evaluate(
-    async ({ variantUrl, outputPath }) =>
-      await window.api.startTwitterDownload({ variantUrl, outputPath }),
-    { variantUrl: tweetVariantUrl, outputPath: tweet200Path }
-  )
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getTwitterDownloadSnapshot()
-    )
-    return snapshot.status === 'downloading' && snapshot.bytesDownloaded > 0
-  }, 10_000)
-  await page.evaluate(async () => await window.api.pauseTwitterDownload())
-  await page.evaluate(async () => await window.api.resumeTwitterDownload())
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getTwitterDownloadSnapshot()
-    )
-    if (snapshot.status === 'failed' || snapshot.status === 'cancelled') {
-      throw new Error(snapshot.error || `200-range resume ${snapshot.status}`)
-    }
-    return snapshot.status === 'completed'
-  }, 60_000)
-  const tweet200Size = (await stat(tweet200Path)).size
-  if (tweet200Size !== tweetSourceSize) {
-    throw new Error(
-      `200-range resume size ${tweet200Size} != source ${tweetSourceSize}`
-    )
-  }
-  if (tweetRangeStarts.length !== rangeStartsBefore) {
-    throw new Error('fixture unexpectedly honoured Range during the 200 case')
-  }
-  tweetIgnoreRange = false
-
-  const exclusiveSession = await page.evaluate(
-    async ({ url, pageReferer }) =>
-      await window.api.inspect({ url, headers: { referer: pageReferer } }),
-    { url: `${baseUrl}/master.m3u8`, pageReferer: referer }
-  )
-
-  await page.evaluate(
-    async ({ variantUrl, outputPath }) =>
-      await window.api.startTwitterDownload({ variantUrl, outputPath }),
-    {
-      variantUrl: tweetVariantUrl,
-      outputPath: join(fixtureDir, 'smoke-tweet-exclusive.mp4')
-    }
-  )
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getTwitterDownloadSnapshot()
-    )
-    return snapshot.status === 'downloading' && snapshot.bytesDownloaded > 0
-  }, 10_000)
-  const hlsBlocked = await page.evaluate(
-    async ({ sessionId, outputPath }) => {
-      try {
-        await window.api.startDownload({
-          sessionId,
-          outputPath,
-          concurrency: 1,
-          transcodeMode: 'remux'
-        })
-        return ''
-      } catch (error) {
-        return String(error && error.message ? error.message : error)
-      }
+  // --- 10. 移除已结束任务 ---
+  await selectTask(hlsTaskId)
+  await page.locator('[data-testid="task-detail"] [data-testid="task-remove"]').click()
+  await page.waitForFunction(
+    (id) => {
+      const item = document.querySelector(
+        `[data-testid="task-item"][data-task-id="${id}"]`
+      )
+      return !item
     },
-    {
-      sessionId: exclusiveSession.sessionId,
-      outputPath: join(fixtureDir, 'smoke-hls-blocked.mp4')
-    }
+    hlsTaskId,
+    { timeout: 10_000 }
   )
-  if (!hlsBlocked.includes('已有下载任务正在进行')) {
-    throw new Error(`HLS download was not blocked: ${hlsBlocked}`)
+  if ((await findTask(hlsTaskId)) !== undefined) {
+    throw new Error('removed task is still present in the task list')
   }
-  const hlsRetryBlocked = await page.evaluate(async () => {
-    try {
-      await window.api.retryDownload()
-      return ''
-    } catch (error) {
-      return String(error && error.message ? error.message : error)
-    }
-  })
-  if (!hlsRetryBlocked.includes('已有下载任务正在进行')) {
-    throw new Error(`HLS retry was not blocked: ${hlsRetryBlocked}`)
-  }
-  await page.evaluate(async () => await window.api.cancelTwitterDownload())
-  tweetChunkDelayMs = 0
-
-  // 构造一个 failed 的推文任务，用于验证 HLS 活跃时 retry 也被互斥拦住。
-  await page.evaluate(
-    async ({ variantUrl, outputPath }) => {
-      try {
-        await window.api.startTwitterDownload({ variantUrl, outputPath })
-      } catch {
-        // The failure surfaces through the snapshot.
-      }
-    },
-    {
-      variantUrl: tweetVariantUrl,
-      outputPath: '/dev/null/smoke-tweet-failed.mp4'
-    }
-  )
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getTwitterDownloadSnapshot()
-    )
-    return snapshot.status === 'failed'
-  }, 15_000)
-
-  segmentDelayMs = 400
-  await page.evaluate(
-    async ({ sessionId, outputPath }) =>
-      await window.api.startDownload({
-        sessionId,
-        outputPath,
-        concurrency: 1,
-        transcodeMode: 'remux'
-      }),
-    {
-      sessionId: exclusiveSession.sessionId,
-      outputPath: join(fixtureDir, 'smoke-hls-active.mp4')
-    }
-  )
-  await waitFor(async () => {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getDownloadSnapshot()
-    )
-    return snapshot.status === 'downloading'
-  }, 10_000)
-  const twitterBlocked = await page.evaluate(
-    async ({ variantUrl, outputPath }) => {
-      try {
-        await window.api.startTwitterDownload({ variantUrl, outputPath })
-        return ''
-      } catch (error) {
-        return String(error && error.message ? error.message : error)
-      }
-    },
-    {
-      variantUrl: tweetVariantUrl,
-      outputPath: join(fixtureDir, 'smoke-tweet-blocked.mp4')
-    }
-  )
-  if (!twitterBlocked.includes('已有下载任务正在进行')) {
-    throw new Error(`Twitter download was not blocked: ${twitterBlocked}`)
-  }
-  const twitterRetryBlocked = await page.evaluate(async () => {
-    try {
-      await window.api.retryTwitterDownload()
-      return ''
-    } catch (error) {
-      return String(error && error.message ? error.message : error)
-    }
-  })
-  if (!twitterRetryBlocked.includes('已有下载任务正在进行')) {
-    throw new Error(`Twitter retry was not blocked: ${twitterRetryBlocked}`)
-  }
-  await page.evaluate(async () => await window.api.cancelDownload())
-  segmentDelayMs = 0
 
   if (!tweetUserAgent) {
     throw new Error('tweet-result request had an empty User-Agent')
   }
 
-
-  await page.evaluate(async () => {
+  await page.evaluate(async (settings) => {
     await window.api.updateSettings({
-      theme: 'system',
-      concurrency: 8,
-      outputDir: '',
-      listDensity: 'comfortable'
+      theme: settings.theme,
+      networkMode: settings.networkMode,
+      concurrency: settings.concurrency,
+      outputDir: settings.outputDir,
+      listDensity: settings.listDensity
     })
-  })
+  }, originalSettings)
+  originalSettings = null
 
   console.log(
     JSON.stringify(
@@ -1437,30 +1183,30 @@ try {
         outputPath,
         outputBytes: outputInfo.size,
         duration,
-        compatiblePath,
-        compatibleBytes: compatibleInfo.size,
-        codecs,
-        overridePath,
-        overrideDuration,
-        fmp4Path,
-        fmp4Duration,
         tweetPath,
         tweetBytes: tweetInfo.size,
         tweetDuration,
         tweetStreams,
-        tweetPausePath,
+        fmp4Path,
+        fmp4Duration,
+        concurrentTweetPath: concurrentTweetDone.outputPath,
+        concurrentTweetBytes: concurrentTweetInfo.size,
+        survivorPath: survivorDone.outputPath,
+        survivorBytes: survivorSize,
+        lifecyclePath: lifecycleDone.outputPath,
+        lifecycleDuration,
+        tweetPausePath: tweetPauseDone.outputPath,
         tweetPauseDuration,
-        tweet2Path,
-        tweet2Bytes: tweet2Info.size,
-        tweet2Duration,
+        tweetPauseBytes: tweetPauseSize,
+        tweet200Path: tweet200Done.outputPath,
+        tweet200Bytes: tweet200Size,
+        overridePath: overrideDone.outputPath,
+        overrideDuration,
         tweetSourceBytes: tweetSourceSize,
         tweet2SourceBytes: tweet2SourceSize,
-        tweetPauseBytes: tweetPauseSize,
-        tweet200Bytes: tweet200Size,
-        tweetSmallLayout,
-        tweetUserAgentPresent: Boolean(tweetUserAgent),
         tweetRangeStarts,
-        settingsThemeDark: true,
+        tweetUserAgentPresent: Boolean(tweetUserAgent),
+        sawBothDownloading,
         layout,
         smallLayout,
         consoleErrors
@@ -1470,6 +1216,19 @@ try {
     )
   )
 } finally {
+  if (originalSettings && !page.isClosed()) {
+    await page
+      .evaluate(async (settings) => {
+        await window.api.updateSettings({
+          theme: settings.theme,
+          networkMode: settings.networkMode,
+          concurrency: settings.concurrency,
+          outputDir: settings.outputDir,
+          listDensity: settings.listDensity
+        })
+      }, originalSettings)
+      .catch(() => {})
+  }
   await app.close().catch(() => {})
   await new Promise((resolve) => server.close(resolve))
   await rm(fixtureDir, { recursive: true, force: true })

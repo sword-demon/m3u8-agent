@@ -1,55 +1,34 @@
 import type {
   AppSettings,
-  ChooseSavePathRequest,
-  ChooseSavePathResult,
-  DownloadEvent,
-  DownloadSnapshot,
   FetchResourceRequest,
   FetchResourceResponse,
   FfmpegStatus,
-  InspectRequest,
   InspectResult,
   SelectMediaRequest,
-  SetKeyOverridesRequest,
-  StartDownloadRequest
+  SetKeyOverridesRequest
 } from './types'
 import type {
-  InspectTweetRequest,
-  StartTwitterDownloadRequest,
-  TwitterDownloadEvent,
-  TwitterDownloadSnapshot,
-  TwitterTweetResult
-} from './twitter'
+  SubmitTaskRequest,
+  TaskEvent,
+  TaskResult,
+  TaskSnapshot
+} from './tasks'
 
 export interface M3U8AgentApi {
   platform: string
   getVersion: () => Promise<string>
-  inspect: (request: InspectRequest) => Promise<InspectResult>
+  submitTask: (request: SubmitTaskRequest) => Promise<TaskSnapshot>
+  listTasks: () => Promise<TaskSnapshot[]>
+  getTaskResult: (taskId: string) => Promise<TaskResult>
+  pauseTask: (taskId: string) => Promise<TaskSnapshot>
+  resumeTask: (taskId: string) => Promise<TaskSnapshot>
+  cancelTask: (taskId: string) => Promise<TaskSnapshot>
+  retryTask: (taskId: string) => Promise<TaskSnapshot>
+  removeTask: (taskId: string) => Promise<void>
+  onTaskEvent: (listener: (event: TaskEvent) => void) => () => void
   selectMedia: (request: SelectMediaRequest) => Promise<InspectResult>
   setKeyOverrides: (request: SetKeyOverridesRequest) => Promise<InspectResult>
   hlsFetch: (request: FetchResourceRequest) => Promise<FetchResourceResponse>
-  chooseSavePath: (
-    request: ChooseSavePathRequest
-  ) => Promise<ChooseSavePathResult>
-  startDownload: (request: StartDownloadRequest) => Promise<DownloadSnapshot>
-  pauseDownload: () => Promise<DownloadSnapshot>
-  resumeDownload: () => Promise<DownloadSnapshot>
-  cancelDownload: () => Promise<DownloadSnapshot>
-  retryDownload: () => Promise<DownloadSnapshot>
-  getDownloadSnapshot: () => Promise<DownloadSnapshot>
-  onDownloadEvent: (listener: (event: DownloadEvent) => void) => () => void
-  inspectTweet: (request: InspectTweetRequest) => Promise<TwitterTweetResult>
-  startTwitterDownload: (
-    request: StartTwitterDownloadRequest
-  ) => Promise<TwitterDownloadSnapshot>
-  pauseTwitterDownload: () => Promise<TwitterDownloadSnapshot>
-  resumeTwitterDownload: () => Promise<TwitterDownloadSnapshot>
-  cancelTwitterDownload: () => Promise<TwitterDownloadSnapshot>
-  retryTwitterDownload: () => Promise<TwitterDownloadSnapshot>
-  getTwitterDownloadSnapshot: () => Promise<TwitterDownloadSnapshot>
-  onTwitterDownloadEvent: (
-    listener: (event: TwitterDownloadEvent) => void
-  ) => () => void
   getSettings: () => Promise<AppSettings>
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
   getFfmpegStatus: () => Promise<FfmpegStatus>

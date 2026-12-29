@@ -1,66 +1,45 @@
-import { dirname } from 'node:path'
-import {
-  app,
-  BrowserWindow,
-  dialog,
-  ipcMain,
-  shell
-} from 'electron'
-import type { SaveDialogOptions } from 'electron'
+import { app, ipcMain, shell } from 'electron'
 import type {
   AppSettings,
-  ChooseSavePathRequest,
-  DownloadEvent,
-  DownloadSnapshot,
   FetchResourceRequest,
   FfmpegStatus,
-  InspectRequest,
   SelectMediaRequest,
-  SetKeyOverridesRequest,
-  StartDownloadRequest
+  SetKeyOverridesRequest
 } from '@shared/types'
-import type {
-  InspectTweetRequest,
-  StartTwitterDownloadRequest,
-  TwitterDownloadEvent
-} from '@shared/twitter'
-import { DownloadManager } from './download/job'
-import { TwitterDownloadManager } from './twitter/download'
-import { inspectTweet } from './twitter/api'
-import { ensureMp4Extension, sanitizeFileName } from '@shared/filename'
-import { availableFilePath } from './download/filename'
+import type { SubmitTaskRequest } from '@shared/tasks'
 import { getFfmpegStatus } from './download/ffmpeg'
-import { createInspection } from './hls/session'
 import { createLocalMediaUrl } from './media-protocol'
-import { getSession, setSession } from './session-store'
-import {
-  getSettings,
-  resetSettings,
-  updateSettings
-} from './settings'
+import { getSession } from './session-store'
+import { getSettings, resetSettings, updateSettings } from './settings'
+import { createTaskManager } from './tasks/runtime'
 
-export const downloadManager = new DownloadManager((event: DownloadEvent) => {
-  for (const window of BrowserWindow.getAllWindows()) {
-    window.webContents.send('download:event', event)
-  }
-})
-
-export const twitterDownloadManager = new TwitterDownloadManager(
-  (event: TwitterDownloadEvent) => {
-    for (const window of BrowserWindow.getAllWindows()) {
-      window.webContents.send('twitter:event', event)
-    }
-  }
-)
+export const taskManager = createTaskManager()
 
 export function registerIpcHandlers(): void {
   ipcMain.handle('app:version', () => app.getVersion())
 
-  ipcMain.handle('hls:inspect', async (_event, request: InspectRequest) => {
-    const { session, summary } = await createInspection(request)
-    setSession(session)
-    return summary
-  })
+  ipcMain.handle('task:submit', (_event, request: SubmitTaskRequest) =>
+    taskManager.submit(request)
+  )
+  ipcMain.handle('task:list', () => taskManager.list())
+  ipcMain.handle('task:result', (_event, taskId: string) =>
+    taskManager.getResult(taskId)
+  )
+  ipcMain.handle('task:pause', (_event, taskId: string) =>
+    taskManager.pause(taskId)
+  )
+  ipcMain.handle('task:resume', (_event, taskId: string) =>
+    taskManager.resume(taskId)
+  )
+  ipcMain.handle('task:cancel', (_event, taskId: string) =>
+    taskManager.cancel(taskId)
+  )
+  ipcMain.handle('task:retry', (_event, taskId: string) =>
+    taskManager.retry(taskId)
+  )
+  ipcMain.handle('task:remove', (_event, taskId: string) =>
+    taskManager.remove(taskId)
+  )
 
   ipcMain.handle(
     'hls:select',
@@ -86,107 +65,6 @@ export function registerIpcHandlers(): void {
       const session = getSession(request.sessionId)
       return session.fetchForHls(request)
     }
-  )
-
-  ipcMain.handle(
-    'dialog:choose-save-path',
-    async (event, request: ChooseSavePathRequest) => {
-      const settings = getSettings()
-      const directory =
-        request.directory ||
-        settings.outputDir ||
-        app.getPath('downloads')
-      const suggested = ensureMp4Extension(
-        sanitizeFileName(request.suggestedName || 'video.mp4')
-      )
-      const defaultPath = availableFilePath(directory, suggested)
-      const owner = BrowserWindow.fromWebContents(event.sender)
-      const options: SaveDialogOptions = {
-        title: '保存 MP4',
-        defaultPath,
-        buttonLabel: '保存',
-        filters: [{ name: 'MP4 视频', extensions: ['mp4'] }],
-        properties: ['createDirectory', 'showOverwriteConfirmation']
-      }
-      const result = owner
-        ? await dialog.showSaveDialog(owner, options)
-        : await dialog.showSaveDialog(options)
-
-      if (result.canceled || !result.filePath) {
-        return { canceled: true }
-      }
-
-      const filePath = ensureMp4Extension(result.filePath)
-      updateSettings({ outputDir: dirname(filePath) })
-      return {
-        canceled: false,
-        filePath,
-        directory: dirname(filePath)
-      }
-    }
-  )
-
-  ipcMain.handle(
-    'download:start',
-    async (_event, request: StartDownloadRequest) => {
-      if (twitterDownloadManager.hasActiveJob()) {
-        throw new Error('已有下载任务正在进行')
-      }
-      const session = getSession(request.sessionId)
-      return downloadManager.start(session, {
-        ...request,
-        outputPath: ensureMp4Extension(request.outputPath)
-      })
-    }
-  )
-
-  ipcMain.handle('download:pause', () => downloadManager.pause())
-  ipcMain.handle('download:resume', () => downloadManager.resume())
-  ipcMain.handle('download:cancel', () => downloadManager.cancel())
-  ipcMain.handle('download:retry', () => {
-    if (twitterDownloadManager.hasActiveJob()) {
-      throw new Error('已有下载任务正在进行')
-    }
-    return downloadManager.retry()
-  })
-  ipcMain.handle('download:snapshot', () => downloadManager.snapshot())
-
-  ipcMain.handle(
-    'twitter:inspect',
-    (_event, request: InspectTweetRequest) => inspectTweet(request)
-  )
-  ipcMain.handle(
-    'twitter:download-start',
-    (_event, request: StartTwitterDownloadRequest) => {
-      if (!/^https?:\/\//i.test(request.variantUrl)) {
-        throw new Error('视频地址必须是 http/https')
-      }
-      if (downloadManager.hasActiveJob()) {
-        throw new Error('已有下载任务正在进行')
-      }
-      return twitterDownloadManager.start({
-        ...request,
-        outputPath: ensureMp4Extension(request.outputPath)
-      })
-    }
-  )
-  ipcMain.handle('twitter:download-pause', () =>
-    twitterDownloadManager.pause()
-  )
-  ipcMain.handle('twitter:download-resume', () =>
-    twitterDownloadManager.resume()
-  )
-  ipcMain.handle('twitter:download-cancel', () =>
-    twitterDownloadManager.cancel()
-  )
-  ipcMain.handle('twitter:download-retry', () => {
-    if (downloadManager.hasActiveJob()) {
-      throw new Error('已有下载任务正在进行')
-    }
-    return twitterDownloadManager.retry()
-  })
-  ipcMain.handle('twitter:download-snapshot', () =>
-    twitterDownloadManager.snapshot()
   )
 
   ipcMain.handle('settings:get', (): AppSettings => getSettings())
@@ -220,4 +98,3 @@ function requirePath(path: string): string {
   }
   return path
 }
-
