@@ -6,7 +6,8 @@ import {
   Search,
   Sparkles
 } from 'lucide-vue-next'
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { parseChannelsShare, type ChannelsResolver } from '@shared/channels'
 import { pushToast } from '@/composables/useToast'
 import Badge from './ui/Badge.vue'
 import Button from './ui/Button.vue'
@@ -19,11 +20,17 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event: 'update:modelValue', value: string): void
-  (event: 'inspect'): void
+  (event: 'inspect', resolver: ChannelsResolver): void
   (event: 'open-headers'): void
 }>()
 
 const inputRef = ref<HTMLInputElement | null>(null)
+const resolver = ref<ChannelsResolver>('yuanbao')
+const isChannelsShare = computed(() => Boolean(parseChannelsShare(props.modelValue)))
+
+watch(() => props.modelValue, () => {
+  resolver.value = 'yuanbao'
+})
 
 async function pasteFromClipboard(): Promise<void> {
   try {
@@ -60,7 +67,7 @@ async function pasteFromClipboard(): Promise<void> {
           ref="inputRef"
           :value="props.modelValue"
           class="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/65"
-          placeholder="粘贴 m3u8 链接或 X/Twitter 推文链接"
+          placeholder="粘贴 m3u8、X/Twitter 或微信视频号分享链接"
           spellcheck="false"
           autocomplete="off"
           @input="
@@ -69,7 +76,7 @@ async function pasteFromClipboard(): Promise<void> {
               ($event.target as HTMLInputElement).value
             )
           "
-          @keydown.enter.prevent="emit('inspect')"
+          @keydown.enter.prevent="emit('inspect', resolver)"
         />
         <button
           class="rounded-md p-1.5 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
@@ -95,13 +102,30 @@ async function pasteFromClipboard(): Promise<void> {
         <Button
           class="h-11 min-w-[116px] rounded-xl"
           :disabled="props.loading || !props.modelValue.trim()"
-          @click="emit('inspect')"
+          @click="emit('inspect', resolver)"
         >
           <Loader2 v-if="props.loading" class="h-4 w-4 animate-spin" />
           <Sparkles v-else class="h-4 w-4" />
           {{ props.loading ? '解析中' : '解析链接' }}
         </Button>
       </div>
+    </div>
+
+    <div v-if="isChannelsShare" class="mt-3 flex flex-wrap items-center gap-2 px-1 text-xs">
+      <label for="channels-resolver" class="font-medium">视频号解析方式</label>
+      <select
+        id="channels-resolver"
+        v-model="resolver"
+        :disabled="loading"
+        :aria-describedby="resolver === 'mtotech' ? 'channels-resolver-help' : undefined"
+        class="h-8 rounded-lg border border-input bg-background px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      >
+        <option value="yuanbao">元宝</option>
+        <option value="mtotech">免元宝（第三方）</option>
+      </select>
+      <p v-if="resolver === 'mtotech'" id="channels-resolver-help" class="text-muted-foreground">
+        提交或重试时会将分享链接发送给 v.mtotech.com。该服务可能记录链接。
+      </p>
     </div>
 
     <div class="mt-2.5 flex flex-wrap items-center gap-1.5 px-1">
@@ -111,7 +135,7 @@ async function pasteFromClipboard(): Promise<void> {
       <Badge variant="outline">多 Key</Badge>
       <Badge variant="outline">X 推文 MP4</Badge>
       <span class="ml-auto hidden text-[10px] text-muted-foreground sm:inline">
-        URL、Cookie 与密钥只停留在本次进程内存中
+        请求头与密钥仅保留在本次运行中
       </span>
     </div>
   </section>

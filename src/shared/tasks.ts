@@ -5,8 +5,15 @@ import type {
   NetworkMode
 } from './types'
 import type { TwitterTweetResult } from './twitter'
+import type { ChannelsResolver, ChannelsVideoDetails } from './channels'
 
-export type TaskKind = 'hls' | 'tweet'
+export type TaskKind = 'hls' | 'tweet' | 'channels'
+
+export const TASK_KIND_LABELS: Record<TaskKind, string> = {
+  hls: 'HLS',
+  tweet: '推文',
+  channels: '视频号'
+}
 
 export type TaskStatus =
   | 'inspecting'
@@ -62,6 +69,7 @@ export interface TaskSnapshot {
 export type TaskResult =
   | { kind: 'hls'; result: InspectResult }
   | { kind: 'tweet'; result: TwitterTweetResult }
+  | { kind: 'channels'; result: ChannelsVideoDetails }
 
 export type TaskEvent =
   | { type: 'snapshot'; taskId: string; snapshot: TaskSnapshot }
@@ -73,4 +81,5 @@ export interface SubmitTaskRequest {
   url: string
   headers?: HeaderInput
   networkMode?: NetworkMode
+  channelsResolver?: ChannelsResolver
 }

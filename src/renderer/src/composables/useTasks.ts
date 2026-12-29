@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { DownloadSegmentState, HeaderInput, NetworkMode } from '@shared/types'
+import { parseChannelsShare, type ChannelsResolver } from '@shared/channels'
 import { isTwitterStatusUrl } from '@shared/twitter'
 import type {
   SubmitTaskRequest,
@@ -118,18 +119,21 @@ export function useTasks() {
   async function submit(
     url: string,
     headers: HeaderInput,
-    networkMode: NetworkMode
+    networkMode: NetworkMode,
+    channelsResolver?: ChannelsResolver
   ): Promise<TaskSnapshot | null> {
     const value = url.trim()
     if (!value) {
       pushToast('请输入链接', { variant: 'destructive' })
       return null
     }
-    const kind = isTwitterStatusUrl(value) ? 'tweet' : 'hls'
-    const request: SubmitTaskRequest =
-      kind === 'hls'
-        ? { kind, url: value, headers: { ...headers }, networkMode }
-        : { kind, url: value, networkMode }
+    const kind = isTwitterStatusUrl(value) ? 'tweet' : parseChannelsShare(value) ? 'channels' : 'hls'
+    const request: SubmitTaskRequest = { kind, url: value, networkMode }
+    if (kind === 'hls') {
+      request.headers = { ...headers }
+    } else if (kind === 'channels') {
+      request.channelsResolver = channelsResolver
+    }
     try {
       const snapshot = await window.api.submitTask(request)
       if (disposed) {

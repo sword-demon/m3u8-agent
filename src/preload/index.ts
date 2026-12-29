@@ -4,6 +4,7 @@ import type { M3U8AgentApi } from '../shared/api'
 const api: M3U8AgentApi = {
   platform: process.platform,
   getVersion: () => ipcRenderer.invoke('app:version'),
+  setYuanbaoCookie: (cookie) => ipcRenderer.invoke('channels:set-yuanbao-cookie', cookie),
   submitTask: (request) => ipcRenderer.invoke('task:submit', request),
   listTasks: () => ipcRenderer.invoke('task:list'),
   getTaskResult: (taskId) => ipcRenderer.invoke('task:result', taskId),

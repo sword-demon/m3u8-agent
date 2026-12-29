@@ -1,4 +1,4 @@
-import type { DownloadStatus, NetworkMode } from './types'
+import type { NetworkMode } from './types'
 import { sanitizeFileName } from './filename'
 
 export type TwitterInspectErrorCode =
@@ -63,35 +63,6 @@ export interface InspectTweetRequest {
   networkMode?: NetworkMode
 }
 
-export interface StartTwitterDownloadRequest {
-  variantUrl: string
-  outputPath: string
-  networkMode?: NetworkMode
-}
-
-export interface TwitterDownloadSnapshot {
-  jobId: string | null
-  status: DownloadStatus
-  message: string
-  bytesDownloaded: number
-  totalBytes?: number
-  speedBytesPerSecond: number
-  percent: number
-  outputPath?: string
-  error?: string
-  startedAt?: number
-  updatedAt: number
-  canPause: boolean
-  canResume: boolean
-  canCancel: boolean
-  canRetry: boolean
-}
-
-export type TwitterDownloadEvent = {
-  type: 'snapshot'
-  snapshot: TwitterDownloadSnapshot
-}
-
 /**
  * syndication 接口只要求 `User-Agent` 非空；显式给桌面 Chrome UA 以免被拒。
  * 该接口 CORS 只允许 platform.twitter.com，因此请求必须在主进程发起。
@@ -136,24 +107,6 @@ export function twitterFileName(
   const heightPart = height ? `_${height}p` : ''
   const indexPart = mediaIndex ? `_${mediaIndex}` : ''
   return `${handle}_${tweetId}${heightPart}${indexPart}.mp4`
-}
-
-export function idleTwitterDownloadSnapshot(
-  now = Date.now()
-): TwitterDownloadSnapshot {
-  return {
-    jobId: null,
-    status: 'idle',
-    message: '等待开始',
-    bytesDownloaded: 0,
-    speedBytesPerSecond: 0,
-    percent: 0,
-    updatedAt: now,
-    canPause: false,
-    canResume: false,
-    canCancel: false,
-    canRetry: false
-  }
 }
 
 type JsonRecord = Record<string, unknown>

@@ -10,11 +10,13 @@ import type {
 } from '@shared/types'
 import type {
   InspectTweetRequest,
-  StartTwitterDownloadRequest,
-  TwitterDownloadEvent,
-  TwitterDownloadSnapshot,
   TwitterTweetResult
 } from '@shared/twitter'
+import type {
+  DirectDownloadRequest,
+  DirectDownloadEvent,
+  DirectDownloadSnapshot
+} from '../src/main/download/direct'
 import { DEFAULT_SETTINGS } from '@shared/settings'
 import type { TaskEvent, TaskSnapshot } from '@shared/tasks'
 import type { InspectionSession } from '../src/main/hls/session'
@@ -23,7 +25,7 @@ import {
   type HlsInspection,
   type HlsJobEngine,
   type TaskManagerDeps,
-  type TweetJobEngine
+  type DirectJobEngine
 } from '../src/main/tasks/manager'
 
 function deferred<T>() {
@@ -120,9 +122,9 @@ function hlsEngineSnapshot(
   }
 }
 
-function tweetEngineSnapshot(
-  overrides: Partial<TwitterDownloadSnapshot> = {}
-): TwitterDownloadSnapshot {
+function directEngineSnapshot(
+  overrides: Partial<DirectDownloadSnapshot> = {}
+): DirectDownloadSnapshot {
   return {
     jobId: 'job-tweet',
     status: 'downloading',
@@ -239,34 +241,34 @@ class FakeHlsEngine implements HlsJobEngine {
   }
 }
 
-class FakeTweetEngine implements TweetJobEngine {
+class FakeTweetEngine implements DirectJobEngine {
   startCalls = 0
   pauseCalls = 0
   resumeCalls = 0
   cancelCalls = 0
   retryCalls = 0
-  snapshot: TwitterDownloadSnapshot
+  snapshot: DirectDownloadSnapshot
 
   constructor(
-    readonly request: StartTwitterDownloadRequest,
-    private readonly onEvent: (event: TwitterDownloadEvent) => void
+    readonly request: DirectDownloadRequest,
+    private readonly onEvent: (event: DirectDownloadEvent) => void
   ) {
-    this.snapshot = tweetEngineSnapshot({ outputPath: request.outputPath })
+    this.snapshot = directEngineSnapshot({ outputPath: request.outputPath })
   }
 
-  getSnapshot(): TwitterDownloadSnapshot {
+  getSnapshot(): DirectDownloadSnapshot {
     return this.snapshot
   }
 
-  async start(): Promise<TwitterDownloadSnapshot> {
+  async start(): Promise<DirectDownloadSnapshot> {
     this.startCalls += 1
-    this.snapshot = tweetEngineSnapshot({
+    this.snapshot = directEngineSnapshot({
       outputPath: this.request.outputPath
     })
     return this.snapshot
   }
 
-  async pause(): Promise<TwitterDownloadSnapshot> {
+  async pause(): Promise<DirectDownloadSnapshot> {
     this.pauseCalls += 1
     this.snapshot = {
       ...this.snapshot,
@@ -278,7 +280,7 @@ class FakeTweetEngine implements TweetJobEngine {
     return this.snapshot
   }
 
-  async resume(): Promise<TwitterDownloadSnapshot> {
+  async resume(): Promise<DirectDownloadSnapshot> {
     this.resumeCalls += 1
     this.snapshot = {
       ...this.snapshot,
@@ -290,7 +292,7 @@ class FakeTweetEngine implements TweetJobEngine {
     return this.snapshot
   }
 
-  async cancel(): Promise<TwitterDownloadSnapshot> {
+  async cancel(): Promise<DirectDownloadSnapshot> {
     this.cancelCalls += 1
     this.snapshot = {
       ...this.snapshot,
@@ -305,9 +307,9 @@ class FakeTweetEngine implements TweetJobEngine {
     return this.snapshot
   }
 
-  async retry(): Promise<TwitterDownloadSnapshot> {
+  async retry(): Promise<DirectDownloadSnapshot> {
     this.retryCalls += 1
-    this.snapshot = tweetEngineSnapshot({
+    this.snapshot = directEngineSnapshot({
       percent: 10,
       outputPath: this.request.outputPath
     })
@@ -320,7 +322,7 @@ class FakeTweetEngine implements TweetJobEngine {
     )
   }
 
-  emitSnapshot(patch: Partial<TwitterDownloadSnapshot>): void {
+  emitSnapshot(patch: Partial<DirectDownloadSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...patch, updatedAt: Date.now() }
     this.onEvent({ type: 'snapshot', snapshot: this.snapshot })
   }
@@ -329,6 +331,7 @@ class FakeTweetEngine implements TweetJobEngine {
 interface HarnessOptions {
   hls?: (request: InspectRequest) => Promise<HlsInspection>
   tweet?: (request: InspectTweetRequest) => Promise<TwitterTweetResult>
+  channels?: TaskManagerDeps['inspectChannels']
   ffmpeg?: boolean
   settings?: Partial<AppSettings>
 }
@@ -336,7 +339,7 @@ interface HarnessOptions {
 function createHarness(options: HarnessOptions = {}) {
   const events: TaskEvent[] = []
   const hlsEngines: FakeHlsEngine[] = []
-  const tweetEngines: FakeTweetEngine[] = []
+  const directEngines: FakeTweetEngine[] = []
   const sessions: InspectionSession[] = []
   const removedSessions: string[] = []
   const hlsRequests: InspectRequest[] = []
@@ -366,6 +369,7 @@ function createHarness(options: HarnessOptions = {}) {
     registerSession: (session) => {
       sessions.push(session)
     },
+    inspectChannels: options.channels ?? (() => Promise.reject(new Error('缺少测试数据'))),
     removeSession: (sessionId) => {
       removedSessions.push(sessionId)
     },
@@ -377,9 +381,9 @@ function createHarness(options: HarnessOptions = {}) {
       hlsEngines.push(engine)
       return engine
     },
-    createTweetJob: (request, emit) => {
+    createDirectJob: (request, emit) => {
       const engine = new FakeTweetEngine(request, emit)
-      tweetEngines.push(engine)
+      directEngines.push(engine)
       return engine
     }
   }
@@ -388,7 +392,7 @@ function createHarness(options: HarnessOptions = {}) {
     manager: new TaskManager(deps),
     events,
     hlsEngines,
-    tweetEngines,
+    directEngines,
     sessions,
     removedSessions,
     hlsRequests,
@@ -417,6 +421,39 @@ afterEach(() => {
 })
 
 describe('TaskManager', () => {
+  it('creates a Channels download and keeps the signed URL in the main process', async () => {
+    const videoUrl = 'https://finder.video.qq.com/stodownload?sig=fixture'
+    const channels = vi.fn().mockResolvedValue({ videoUrl, title: '测试视频', author: '测试作者' })
+    const h = createHarness({ channels })
+    const task = h.manager.submit({ kind: 'channels', url: '分享：https://weixin.qq.com/sph/test_id?foo=bar' })
+    await flush()
+
+    expect(task.sourceUrl).toBe('https://weixin.qq.com/sph/test_id')
+    expect(channels).toHaveBeenCalledWith('test_id', undefined, expect.any(AbortSignal), undefined)
+    expect(h.directEngines[0].request).toMatchObject({
+      variantUrl: videoUrl,
+      outputPath: '/downloads/视频号_test_id.mp4',
+      referer: 'https://channels.weixin.qq.com/'
+    })
+    expect(h.hlsRequests).toHaveLength(0)
+    expect(h.tweetRequests).toHaveLength(0)
+    expect(h.manager.getResult(task.taskId)).toEqual({ kind: 'channels', result: { title: '测试视频', author: '测试作者' } })
+  })
+
+  it('uses the selected third-party resolver for inspection and signed URL refresh', async () => {
+    const videoUrl = 'https://finder.video.qq.com/fixture.mp4'
+    const channels = vi.fn().mockResolvedValue({ videoUrl, title: '', author: '' })
+    const h = createHarness({ channels })
+    h.manager.submit({ kind: 'channels', url: 'https://weixin.qq.com/sph/test_id', channelsResolver: 'mtotech' })
+    await flush()
+    const download = h.directEngines[0].request
+    expect(download.redirect).toBe('error')
+    await expect(download.refreshUrl?.(new AbortController().signal)).resolves.toBe(videoUrl)
+    expect(channels).toHaveBeenCalledTimes(2)
+    for (const call of channels.mock.calls) {
+      expect(call).toEqual(['test_id', undefined, expect.any(AbortSignal), 'mtotech'])
+    }
+  })
   it('returns an inspecting snapshot on submit and broadcasts it', async () => {
     const pending = deferred<HlsInspection>()
     const h = createHarness({ hls: () => pending.promise })
@@ -535,11 +572,11 @@ describe('TaskManager', () => {
     await flush()
 
     expect(h.hlsEngines).toHaveLength(1)
-    expect(h.tweetEngines).toHaveLength(1)
-    expect(h.tweetEngines[0].request.variantUrl).toBe(
+    expect(h.directEngines).toHaveLength(1)
+    expect(h.directEngines[0].request.variantUrl).toBe(
       'https://video.twimg.com/720.mp4'
     )
-    expect(h.tweetEngines[0].request.outputPath).toBe(
+    expect(h.directEngines[0].request.outputPath).toBe(
       '/downloads/alice_12345_720p_2.mp4'
     )
     expect(latestSnapshot(h.events, hlsTask.taskId).status).toBe('downloading')
@@ -761,7 +798,7 @@ describe('TaskManager', () => {
     expect(failed.message).toBe('推文没有可下载的视频')
     expect(failed.error).toBe('推文不包含可下载的 MP4 视频')
     expect(failed.canRetry).toBe(true)
-    expect(h.tweetEngines).toEqual([])
+    expect(h.directEngines).toEqual([])
     expect(h.manager.activeCount()).toBe(0)
   })
 

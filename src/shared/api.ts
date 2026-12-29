@@ -17,6 +17,7 @@ import type {
 export interface M3U8AgentApi {
   platform: string
   getVersion: () => Promise<string>
+  setYuanbaoCookie: (cookie: string) => Promise<void>
   submitTask: (request: SubmitTaskRequest) => Promise<TaskSnapshot>
   listTasks: () => Promise<TaskSnapshot[]>
   getTaskResult: (taskId: string) => Promise<TaskResult>

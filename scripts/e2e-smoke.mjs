@@ -23,6 +23,13 @@ let tweetUserAgent = ''
 const tweetRangeStarts = []
 const tweetId = '1900000000000000001'
 const tweetStatusUrl = `https://x.com/fixtureuser/status/${tweetId}`
+const channelsShare = 'https://weixin.qq.com/sph/channels_fixture'
+const yuanbaoCookie = ['hy_user=fixture-user', 'hy_token=fixture-session'].join('; ')
+const channelsResponseCookie = 'channels_fixture_response'
+const mtotechShare = 'https://weixin.qq.com/sph/mtotech_fixture'
+let mtotechRequests = 0
+let channelsMediaRequests = 0
+let serveInvalidChannelsMp4 = true
 
 
 await writeFile(keyPath, KEY_BYTES)
@@ -164,6 +171,76 @@ const server = createServer(async (request, response) => {
   try {
     const requestUrl = new URL(request.url || '/', 'http://127.0.0.1')
     const origin = `http://${request.headers.host}`
+
+    if (requestUrl.pathname === '/api/resolve') {
+      mtotechRequests += 1
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      const expected = JSON.stringify({ url: mtotechShare })
+      if (request.method !== 'POST' || request.headers.cookie || Buffer.concat(chunks).toString() !== expected) {
+        response.writeHead(400).end()
+        return
+      }
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ ok: true, data: {
+        author: '免元宝样本作者', description: '免元宝本地样本',
+        h264_url: 'https://finder.video.qq.com/channels-fixture.mp4?resolver=mtotech'
+      } }))
+      return
+    }
+
+    if (requestUrl.pathname === '/api/weixin/get_parse_result') {
+      if (request.method !== 'POST' || request.headers.cookie !== yuanbaoCookie) {
+        response.writeHead(401).end()
+        return
+      }
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      if (JSON.parse(Buffer.concat(chunks)).url !== channelsShare) {
+        response.writeHead(400).end()
+        return
+      }
+      const playable = new URL('https://channels.weixin.qq.com/finder-preview/pages/feed')
+      playable.searchParams.set('token', 'fixture')
+      playable.searchParams.set('eid', 'fixture')
+      response.setHeader('Set-Cookie', `${channelsResponseCookie}=offline; Max-Age=3600; Path=/`)
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ data: { playable_url: playable.href } }))
+      return
+    }
+
+    if (requestUrl.pathname === '/finder-preview/api/feed/get_feed_info') {
+      if (request.headers.cookie) {
+        response.writeHead(400).end()
+        return
+      }
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ errCode: 0, data: {
+        authorInfo: { nickname: '视频号样本作者' },
+        feedInfo: {
+          description: '视频号本地样本',
+          h264VideoInfo: { videoUrl: 'https://finder.video.qq.com/channels-fixture.mp4?sig=offline' }
+        }
+      } }))
+      return
+    }
+
+    if (requestUrl.pathname === '/channels-fixture.mp4') {
+      if (request.headers.cookie || request.headers.referer !== origin + '/') {
+        response.writeHead(403).end()
+        return
+      }
+      channelsMediaRequests += 1
+      response.setHeader('Cache-Control', 'public, max-age=3600')
+      if (serveInvalidChannelsMp4) {
+        const headerOnly = Buffer.from('0000000c6674797069736f6d', 'hex')
+        response.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': headerOnly.length })
+        response.end(headerOnly)
+        return
+      }
+      await serveTweetMp4(request, response, join(fixtureDir, 'tweet.mp4'))
+      return
+    }
 
     // Twitter fixture 路由必须在 referer 校验之前：推文请求不携带 Referer。
     if (requestUrl.pathname === '/tweet-result') {
@@ -472,10 +549,11 @@ fmp4.m3u8
 )
 
 const executablePath = process.env.E2E_EXECUTABLE
+const userDataArg = `--user-data-dir=${join(fixtureDir, 'profile')}`
 const app = await electron.launch({
   ...(executablePath
-    ? { executablePath, args: [] }
-    : { args: ['.'] }),
+    ? { executablePath, args: [userDataArg] }
+    : { args: [userDataArg, '.'] }),
   env: {
     ...process.env,
     ELECTRON_DISABLE_SECURITY_WARNINGS: '1',
@@ -513,7 +591,7 @@ try {
   await mkdir(downloadsDir, { recursive: true })
   await page.evaluate(
     async ({ outputDir }) => {
-      await window.api.updateSettings({ outputDir, concurrency: 4 })
+      await window.api.updateSettings({ outputDir, concurrency: 4, networkMode: 'system' })
     },
     { outputDir: downloadsDir }
   )
@@ -623,9 +701,12 @@ try {
   }
 
   // --- 1. 单个 HLS 任务：UI 提交、自动下载、详情视图与本地播放 ---
-  await page.getByRole('button', { name: /请求头/ }).click()
+  await page.getByRole('button', { name: /^请求头/ }).click()
   await page.locator('input[placeholder="https://example.com/"]').fill(referer)
+  await page.getByLabel('元宝 Cookie', { exact: true }).fill('incomplete=fixture')
   await page.getByRole('button', { name: '应用请求头' }).click()
+  await page.getByText('无法保存元宝 Cookie', { exact: true }).waitFor()
+  await page.getByRole('dialog').getByRole('button', { name: '关闭' }).click()
 
   const hlsUrl = `${baseUrl}/master.m3u8`
   await submitUrlViaUi(hlsUrl)
@@ -1165,6 +1246,117 @@ try {
     throw new Error('tweet-result request had an empty User-Agent')
   }
 
+  // --- 11. 视频号任务：UI 登录态、解析、下载与本地播放 ---
+  await app.evaluate(({ net }, fixtureBase) => {
+    const fetch = net.fetch.bind(net)
+    const paths = new Set([
+      'https://v.mtotech.com/api/resolve',
+      'https://yuanbao.tencent.com/api/weixin/get_parse_result',
+      'https://channels.weixin.qq.com/finder-preview/api/feed/get_feed_info',
+      'https://finder.video.qq.com/channels-fixture.mp4'
+    ])
+    net.fetch = async (input, init) => {
+      const url = new URL(input)
+      if (paths.has(url.origin + url.pathname)) {
+        try {
+          const headers = new Headers(init.headers)
+          if (url.hostname === 'v.mtotech.com') {
+            if (headers.has('cookie') || headers.has('authorization') || init.credentials !== 'omit' || init.cache !== 'no-store') {
+              throw new Error('third-party resolver request included credentials or allowed caching')
+            }
+            return await fetch(fixtureBase + url.pathname, init)
+          }
+          const referer = new URL(headers.get('referer'))
+          const media = url.hostname === 'finder.video.qq.com'
+          const expectedReferer = media ? 'https://channels.weixin.qq.com' : url.origin
+          if (referer.origin !== expectedReferer || (!media && headers.get('origin') !== url.origin)) {
+            throw new Error('unexpected Origin or Referer')
+          }
+          // Chromium 拒绝将 HTTPS Referer 发送给本地 HTTP fixture。
+          headers.set('referer', fixtureBase + referer.pathname + referer.search)
+          if (headers.has('origin')) headers.set('origin', fixtureBase)
+          return await fetch(fixtureBase + url.pathname + url.search, { ...init, headers })
+        } catch (error) {
+          console.error('Channels fixture request failed:', url.pathname, error.message)
+          throw error
+        }
+      }
+      return fetch(input, init)
+    }
+  }, baseUrl)
+  await submitUrlViaUi(`微信视频号分享 ${channelsShare}`)
+  const channelsTask = await waitForNewTask(channelsShare, new Set())
+  const needsLogin = await waitForTaskStatus(channelsTask.taskId, 'failed', 10_000)
+  if (!needsLogin.error?.includes('元宝 Cookie')) {
+    throw new Error('Channels did not request a Yuanbao Cookie')
+  }
+  await page.getByRole('button', { name: /^请求头/ }).click()
+  await page.getByLabel('元宝 Cookie', { exact: true }).fill(yuanbaoCookie)
+  await page.getByRole('button', { name: '应用请求头' }).click()
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  await page.locator('[data-testid="task-retry"]').click()
+  await waitFor(async () => {
+    const task = await findTask(channelsTask.taskId)
+    return task?.status === 'failed' && task.error?.includes('MP4 校验失败')
+  }, 30_000)
+  const invalidChannels = await findTask(channelsTask.taskId)
+  if (await fileExists(invalidChannels.outputPath)) {
+    throw new Error('Channels saved an MP4 containing only a file header')
+  }
+  const requestsBeforeRetry = channelsMediaRequests
+  serveInvalidChannelsMp4 = false
+  await page.locator('[data-testid="task-retry"]').click()
+  const channelsDone = await waitForTaskDone(channelsTask.taskId, 30_000).catch((error) => {
+    throw new Error(error.message + '\n' + mainLogs.filter((line) => line.includes('Channels fixture request failed')).join(''))
+  })
+  await page.waitForSelector('text=视频号本地样本', { timeout: 10_000 })
+  await page.waitForSelector('text=视频号样本作者', { timeout: 10_000 })
+  const channelsDuration = probeDuration(channelsDone.outputPath)
+  if (channelsDuration < 3 || (await stat(channelsDone.outputPath)).size !== tweetSourceSize) {
+    throw new Error('Channels output differs from the MP4 fixture')
+  }
+  if (channelsMediaRequests !== requestsBeforeRetry + 2) {
+    throw new Error('Channels did not request both the media probe and transfer again')
+  }
+  const savedCookies = await app.evaluate(async ({ session }, details) => {
+    const cookies = session.defaultSession.cookies
+    await cookies.flushStore()
+    return (await cookies.get(details)).length
+  }, { url: baseUrl, name: channelsResponseCookie })
+  if (savedCookies !== 0) {
+    throw new Error('Channels persisted a Cookie returned by the fixture')
+  }
+  await page.locator('[data-testid="task-play-local"]').click()
+  await page.waitForFunction(
+    () => document.querySelector('video')?.src.startsWith('m3u8-media://'),
+    null,
+    { timeout: 10_000 }
+  )
+
+  // --- 12. 视频号免元宝方式 ---
+  if (mtotechRequests !== 0) {
+    throw new Error('Default Yuanbao tasks contacted the third-party resolver')
+  }
+  const linkInput = page.locator('input[placeholder*="微信视频号"]')
+  const resolverSelect = page.getByLabel('视频号解析方式')
+  await linkInput.fill(`免元宝测试 ${mtotechShare}?tracking=fixture`)
+  await resolverSelect.selectOption('mtotech')
+  await page.getByText(/该服务可能记录链接/).waitFor()
+  await page.getByRole('button', { name: '解析链接' }).click()
+  const mtotechTask = await waitForNewTask(mtotechShare, new Set())
+  const mtotechDone = await waitForTaskDone(mtotechTask.taskId, 30_000).catch((error) => {
+    throw new Error(error.message + '\n' + mainLogs.filter((line) => line.includes('Channels fixture request failed')).join(''))
+  })
+  await page.getByText('免元宝本地样本', { exact: true }).waitFor()
+  const mtotechDuration = probeDuration(mtotechDone.outputPath)
+  if (mtotechRequests !== 1 || mtotechDuration < 3 || (await stat(mtotechDone.outputPath)).size !== tweetSourceSize) {
+    throw new Error('Third-party resolver did not produce the expected MP4')
+  }
+  await linkInput.fill(channelsShare)
+  if (await resolverSelect.inputValue() !== 'yuanbao') {
+    throw new Error('The next share inherited third-party resolution')
+  }
+
   await page.evaluate(async (settings) => {
     await window.api.updateSettings({
       theme: settings.theme,
@@ -1187,6 +1379,8 @@ try {
         tweetBytes: tweetInfo.size,
         tweetDuration,
         tweetStreams,
+        channelsDuration,
+        mtotechDuration,
         fmp4Path,
         fmp4Duration,
         concurrentTweetPath: concurrentTweetDone.outputPath,

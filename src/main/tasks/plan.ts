@@ -1,10 +1,10 @@
 import { defaultFileName } from '@shared/filename'
 import type { TaskSnapshot } from '@shared/tasks'
 import type { DownloadSnapshot, InspectResult } from '@shared/types'
+import type { DirectDownloadSnapshot } from '../download/direct'
 import { availableFilePath } from '../download/filename'
 import {
   twitterFileName,
-  type TwitterDownloadSnapshot,
   type TwitterMedia,
   type TwitterTweetResult,
   type TwitterVideoVariant
@@ -81,7 +81,7 @@ export type TaskSnapshotBase = Pick<
 
 export function mapEngineSnapshot(
   base: TaskSnapshotBase,
-  engine: DownloadSnapshot | TwitterDownloadSnapshot
+  engine: DownloadSnapshot | DirectDownloadSnapshot
 ): TaskSnapshot {
   const snapshot: TaskSnapshot = {
     ...base,
