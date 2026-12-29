@@ -864,6 +864,25 @@ try {
   }
 
   // --- 2b. FxTwitter 解析方式：第三方请求、映射与下载 ---
+  await app.evaluate(({ net }, fixtureBase) => {
+    const fetch = net.fetch.bind(net)
+    net.fetch = async (input, init) => {
+      const url = new URL(input)
+      if (url.hostname === 'api.fxtwitter.com' && url.pathname.startsWith('/2/status/')) {
+        const headers = new Headers(init.headers)
+        if (
+          headers.has('cookie') ||
+          headers.has('authorization') ||
+          init.credentials !== 'omit' ||
+          init.cache !== 'no-store'
+        ) {
+          throw new Error('FxTwitter request included credentials or allowed caching')
+        }
+        return fetch(fixtureBase + url.pathname + url.search, { ...init, headers })
+      }
+      return fetch(input, init)
+    }
+  }, baseUrl)
   const twitterLinkInput = page.locator('input[placeholder*="m3u8"]')
   await twitterLinkInput.fill(tweetStatusUrl)
   const twitterResolver = page.locator('#twitter-resolver')
