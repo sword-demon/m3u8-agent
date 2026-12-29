@@ -1,3 +1,15 @@
+## 0.6.0 - 2026-12-29
+
+### Features
+- Add multi-task download windows: every submitted HLS playlist or tweet creates an independent task and starts downloading automatically after parsing
+- Run HLS and tweet tasks concurrently, with per-task pause, resume, cancel, retry and remove controls
+- Show a task list with per-task status, progress and errors, plus a detail view with playlist summary, segment table, preview and tweet result panel
+- Write outputs to the configured output directory (falling back to the system Downloads folder) and append ` (n)` suffixes to avoid overwriting conflicting file names
+- Confirm with the active task count on quit and cancel all tasks cleanly
+
+### Fixes
+- Keep task snapshots' result availability and engine status mapping consistent
+
 ## 0.5.0 - 2026-12-12
 
 ### Features
