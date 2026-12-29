@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import type { ChannelsResolver } from '@shared/channels'
 import type { AppSettings, FfmpegStatus, HeaderInput } from '@shared/types'
 import { DEFAULT_SETTINGS } from '@shared/settings'
 import type { TaskSnapshot } from '@shared/tasks'
@@ -20,6 +21,8 @@ const ffmpeg = ref<FfmpegStatus | null>(null)
 const url = ref('')
 const submitting = ref(false)
 const showHeaders = ref(false)
+const savingHeaders = ref(false)
+const yuanbaoCookie = ref('')
 const showSettings = ref(false)
 const headers = reactive<HeaderInput>({
   referer: '',
@@ -47,7 +50,7 @@ let systemThemeQuery: MediaQueryList | null = null
 
 const headerCount = computed(
   () =>
-    [headers.referer, headers.userAgent, headers.cookie, headers.authorization]
+    [headers.referer, headers.userAgent, headers.cookie, headers.authorization, yuanbaoCookie.value]
       .filter((value) => Boolean(value && value.trim())).length
 )
 
@@ -98,7 +101,7 @@ onBeforeUnmount(() => {
   systemThemeQuery = null
 })
 
-async function submitUrl(): Promise<void> {
+async function submitUrl(resolver: ChannelsResolver): Promise<void> {
   const value = url.value.trim()
   if (!value) {
     pushToast('请输入链接', { variant: 'destructive' })
@@ -106,7 +109,7 @@ async function submitUrl(): Promise<void> {
   }
   submitting.value = true
   try {
-    await submit(value, { ...headers }, settings.value.networkMode)
+    await submit(value, { ...headers }, settings.value.networkMode, resolver)
   } finally {
     submitting.value = false
   }
@@ -116,11 +119,22 @@ async function submitTweetHls(target: string): Promise<void> {
   await submit(target, { ...headers }, settings.value.networkMode)
 }
 
-function saveHeaders(next: HeaderInput): void {
+async function saveHeaders(next: HeaderInput, nextYuanbaoCookie: string): Promise<void> {
   headers.referer = next.referer?.trim() || ''
   headers.userAgent = next.userAgent?.trim() || ''
   headers.cookie = next.cookie?.trim() || ''
   headers.authorization = next.authorization?.trim() || ''
+  savingHeaders.value = true
+  try {
+    await window.api.setYuanbaoCookie(nextYuanbaoCookie)
+  } catch (error) {
+    pushToast('无法保存元宝 Cookie', { description: cleanError(error), variant: 'destructive' })
+    return
+  } finally {
+    savingHeaders.value = false
+  }
+  yuanbaoCookie.value = nextYuanbaoCookie
+  showHeaders.value = false
   pushToast('请求头已保存', { variant: 'success' })
 }
 
@@ -269,6 +283,8 @@ function removeTask(taskId: string): void {
     <HeadersModal
       v-model:open="showHeaders"
       :headers="headers"
+      :yuanbao-cookie="yuanbaoCookie"
+      :saving="savingHeaders"
       @save="saveHeaders"
     />
 

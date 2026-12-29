@@ -1,14 +1,14 @@
 import { mkdir } from 'node:fs/promises'
 import { app, BrowserWindow } from 'electron'
 import type { DownloadEvent } from '@shared/types'
-import type { TwitterDownloadEvent } from '@shared/twitter'
+import { inspectChannels } from '../channels/api'
+import { DirectDownloadJob, type DirectDownloadEvent } from '../download/direct'
 import { DownloadJob } from '../download/job'
 import { getFfmpegStatus } from '../download/ffmpeg'
 import { createInspection } from '../hls/session'
 import { deleteSession, setSession } from '../session-store'
 import { getSettings } from '../settings'
 import { inspectTweet } from '../twitter/api'
-import { TwitterDownloadJob } from '../twitter/download'
 import { TaskManager, type TaskManagerDeps } from './manager'
 
 export function createTaskManager(): TaskManager {
@@ -20,6 +20,7 @@ export function createTaskManager(): TaskManager {
     },
     inspectHls: (request) => createInspection(request),
     inspectTweet: (request) => inspectTweet(request),
+    inspectChannels,
     registerSession: (session) => setSession(session),
     removeSession: (sessionId) => deleteSession(sessionId),
     getSettings: () => getSettings(),
@@ -32,10 +33,10 @@ export function createTaskManager(): TaskManager {
     isFfmpegAvailable: async () => (await getFfmpegStatus()).available,
     createHlsJob: (session, request, emit: (event: DownloadEvent) => void) =>
       new DownloadJob(session, request, emit),
-    createTweetJob: (
+    createDirectJob: (
       request,
-      emit: (event: TwitterDownloadEvent) => void
-    ) => new TwitterDownloadJob(request, emit)
+      emit: (event: DirectDownloadEvent) => void
+    ) => new DirectDownloadJob(request, emit)
   }
   return new TaskManager(deps)
 }

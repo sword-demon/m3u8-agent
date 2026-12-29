@@ -9,6 +9,7 @@ import {
   FilePlay
 } from 'lucide-vue-next'
 import {
+  TASK_KIND_LABELS,
   TASK_TERMINAL_STATUSES,
   TASKS_STATUS_LABELS,
   type TaskSnapshot,
@@ -89,7 +90,7 @@ function showSpeed(snapshot: TaskSnapshot): boolean {
             {{ TASKS_STATUS_LABELS[snapshot.status] }}
           </Badge>
           <Badge variant="outline">
-            {{ snapshot.kind === 'tweet' ? '推文' : 'HLS' }}
+            {{ TASK_KIND_LABELS[snapshot.kind] }}
           </Badge>
         </div>
         <p class="mt-2 text-sm font-medium">{{ snapshot.message }}</p>

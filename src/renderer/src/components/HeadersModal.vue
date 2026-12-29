@@ -18,11 +18,13 @@ import Modal from './ui/Modal.vue'
 const props = defineProps<{
   open: boolean
   headers: HeaderInput
+  yuanbaoCookie: string
+  saving: boolean
 }>()
 
 const emit = defineEmits<{
   (event: 'update:open', value: boolean): void
-  (event: 'save', headers: HeaderInput): void
+  (event: 'save', headers: HeaderInput, yuanbaoCookie: string): void
 }>()
 
 const draft = reactive<HeaderInput>({
@@ -33,6 +35,7 @@ const draft = reactive<HeaderInput>({
 })
 const showCookie = ref(false)
 const showAuthorization = ref(false)
+const yuanbaoCookieDraft = ref('')
 
 watch(
   () => props.open,
@@ -44,6 +47,7 @@ watch(
     draft.userAgent = props.headers.userAgent || ''
     draft.cookie = props.headers.cookie || ''
     draft.authorization = props.headers.authorization || ''
+    yuanbaoCookieDraft.value = props.yuanbaoCookie
     showCookie.value = false
     showAuthorization.value = false
   },
@@ -56,8 +60,7 @@ function save(): void {
     userAgent: draft.userAgent?.trim() || undefined,
     cookie: draft.cookie?.trim() || undefined,
     authorization: draft.authorization?.trim() || undefined
-  })
-  emit('update:open', false)
+  }, yuanbaoCookieDraft.value.trim())
 }
 
 function clear(): void {
@@ -65,6 +68,7 @@ function clear(): void {
   draft.userAgent = ''
   draft.cookie = ''
   draft.authorization = ''
+  yuanbaoCookieDraft.value = ''
 }
 </script>
 
@@ -72,7 +76,7 @@ function clear(): void {
   <Modal
     :open="open"
     title="请求上下文"
-    description="这些字段会附加到清单、密钥和切片请求；只在当前进程内存中保留。"
+    description="请求头只在当前进程内存中保留。前四项用于 HLS，元宝 Cookie 用于解析视频号链接。"
     @update:open="$emit('update:open', $event)"
   >
     <div class="space-y-4">
@@ -148,12 +152,28 @@ function clear(): void {
         />
       </div>
 
+      <div>
+        <Label for="yuanbao-cookie">元宝 Cookie</Label>
+        <Input
+          id="yuanbao-cookie"
+          v-model="yuanbaoCookieDraft"
+          class="mt-1.5 h-9 font-mono text-[11px]"
+          type="password"
+          autocomplete="off"
+          spellcheck="false"
+          aria-describedby="yuanbao-cookie-help"
+        />
+        <p id="yuanbao-cookie-help" class="mt-1.5 text-xs text-muted-foreground">
+          登录腾讯元宝网页端后，在浏览器的网络面板中复制发往 yuanbao.tencent.com 的 Cookie 请求头。
+        </p>
+      </div>
+
       <div class="rounded-xl border border-primary/10 bg-primary/5 p-3">
         <div class="flex items-start gap-2">
           <ShieldCheck class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
           <p class="text-[10px] leading-5 text-muted-foreground">
             不读取浏览器 Cookie，也不做代理池。应用关闭后这些值不会保留；
-            预览和下载共用同一套请求上下文。
+            元宝 Cookie 仅发送给腾讯元宝。
           </p>
         </div>
       </div>
@@ -168,7 +188,7 @@ function clear(): void {
           >
             取消
           </Button>
-          <Button size="sm" @click="save">应用请求头</Button>
+          <Button size="sm" :disabled="saving" @click="save">应用请求头</Button>
         </div>
       </div>
     </div>

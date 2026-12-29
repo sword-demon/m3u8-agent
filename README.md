@@ -1,6 +1,6 @@
 # M3U8 Agent
 
-本地 HLS 检查、预览与 MP4 导出客户端，也支持下载 X/Twitter 公开推文中的视频。基于 Electron、Vue 3、TypeScript、Tailwind CSS 和 shadcn-vue 风格组件实现。当前版本 `0.6.0`，支持 macOS arm64 与 Windows x64。
+本地 HLS 检查、预览与 MP4 导出客户端，也支持下载 X/Twitter 公开推文视频和微信视频号分享视频。基于 Electron、Vue 3、TypeScript、Tailwind CSS 和 shadcn-vue 风格组件实现。当前版本 `0.6.0`，支持 macOS arm64 与 Windows x64。
 
 ## 功能
 
@@ -48,10 +48,24 @@ HLS 部分只支持带 `EXT-X-ENDLIST` 的标准 HLS VOD，以及明文或 `METH
 - 错误按响应形态分类：404 → 推文不存在、400 → ID 格式错误、`200 {}` → 接口无数据、tombstone 有文案 → 已删除、tombstone 为空 → 受保护/敏感内容不可用、无视频媒体 → 不含视频；5xx/超时按网络错误处理。
 - 下载先以 `Range: bytes=0-0` 探测总字节，然后写入 `<目标文件>.part`：暂停即断开连接并保留 `.part`，继续时带 `Range: bytes=<已写>-` 续传（服务端返回 200 时截断重写），进度按 `Content-Length`/`Content-Range` 计算，写盘完成后重命名并上报 100%。取消会删除 `.part`。
 - 默认文件名 `<screen_name>_<tweetId>_<height>p.mp4`，多视频再追加 `_<序号>`，不使用时间戳；文件写入设置中的输出目录（未设置时为系统下载目录），重名时自动追加 ` (n)` 后缀且不覆盖已有文件。
-- 推文视频下载只做 HTTP 流式写盘，不调用 ffmpeg；应用头部的 ffmpeg 状态只影响 HLS 导出。
+- 推文视频通过 HTTP 流式写盘，可在未安装 ffmpeg 时下载。
 - 推文下载与 HLS 导出均可作为独立任务并发运行，各自使用独立的解析会话与输出路径。
 
 合规边界：`x.com` 与 `video.twimg.com` 的 `robots.txt` 对 `User-agent: *` 均为 `Disallow: /`，X 的服务条款也禁止未经许可的抓取。本功能因此限定为用户主动粘贴的单条公开推文，不做时间线、搜索或批量抓取；不提供 DRM 或访问控制绕过。请自行确认内容版权与二次使用授权。
+
+## 微信视频号分享视频
+
+粘贴 `https://weixin.qq.com/sph/…`、`https://channels.weixin.qq.com/finder-preview/pages/sph?id=…`，或包含这些链接的分享文字。在输入框下方选择「视频号解析方式」，再点击「解析链接」。
+
+- **元宝（默认）**。登录腾讯元宝网页端，在浏览器开发者工具的「网络」面板复制发往 `yuanbao.tencent.com` 的 `Cookie` 请求头，再粘贴到客户端「请求头 → 元宝 Cookie」。
+- **免元宝（第三方）**。选择后，提交或重试该任务会将分享链接发送给 `v.mtotech.com`。请求不带 Cookie，第三方服务可能记录链接。服务不可用时，可以选择元宝并重新提交。
+
+解析成功后会自动下载到设置中的输出目录，默认文件名为 `视频号_<短码>.mp4`。完成后可以在应用内播放。
+
+元宝 Cookie 只保存在当前进程内存中，只发送至腾讯元宝。视频号接口和媒体请求禁用会话 Cookie 与 HTTP 缓存。客户端优先下载 H.264，保存前用内置 ffmpeg 校验视频能解码。登录过期后可在「请求头」更新 Cookie，再对原任务点击「重试」。下载失败后的重试会重新解析签名地址，从头下载。图文和已失效的分享可能没有可下载视频。
+
+元宝登录态解析流程参考 [sph-download](https://github.com/ythx-101/sph-download)。
+免元宝解析流程参考 [weixin-sph-resolver](https://github.com/hanqiusy/weixin-sph-resolver)。
 
 ## 开发
 
@@ -76,6 +90,8 @@ pnpm package:win
 
 `pnpm test` 覆盖清单解析、文件名、HTTP 错误、磁盘空间错误、多会话存储、任务状态归约、TaskManager 编排，以及推文链接解析、syndication 响应映射、变体排序与 token/文件名的稳定性。`pnpm test:e2e` 会先构建，再生成一段本地 AES-128 HLS fixture 与一个带音轨的 MP4，启动 Electron，覆盖任务窗口的解析、请求头、密钥展示、预览、自动下载、remux、fMP4、手动密钥覆盖后重试、暂停/继续、取消、本地播放、主题和窗口布局；并额外覆盖推文解析、变体选择、推文 MP4 下载与 ffprobe 校验、Range 续传、取消、错误映射、HLS 与推文并发任务以及移除已结束任务。
 
+视频号回归覆盖手动登录态、签名请求禁用缓存、拒绝没有视频轨的 MP4、暂停期间中断地址刷新，以及取消后才释放目标路径。
+
 可用打包产物复跑同一套测试：
 
 ```bash
@@ -88,8 +104,9 @@ E2E_EXECUTABLE='release/mac-arm64/M3U8 Agent.app/Contents/MacOS/M3U8 Agent' \
 ## 架构
 
 - `src/main/hls/`：manifest 解析、HTTP 访问、会话与密钥管理。
-- `src/main/download/`：并发任务、AES-128 解密、临时切片合并、独立音轨合并、ffmpeg 封装/转码。
-- `src/main/twitter/`：syndication 接口解析与单文件 Range 下载任务。
+- `src/main/download/`：HLS 导出和单文件 Range 下载。
+- `src/main/twitter/`：推文 syndication 接口解析。
+- `src/main/channels/`：通过元宝或用户选用的第三方服务解析视频号分享链接。
 - `src/main/tasks/`：多任务编排（TaskManager）与任务规划（默认下载源、输出路径预约、引擎快照映射）。
 - `src/preload/`：受限 IPC 桥，不向 renderer 暴露 Node。
 - `src/renderer/`：Vue 3 + hls.js 客户端与 shadcn-vue 风格组件。
@@ -126,7 +143,7 @@ Windows 包是在 macOS 上通过 electron-builder 的 NSIS bundle 交叉构建�
 
 ## 许可与免责
 
-本项目以 [MIT 许可证](./LICENSE)发布，仅用于学习与研究 HLS 技术；只可用于你有权访问的内容，禁止用于任何非法活动。安全报告方式与完整免责声明见 [SECURITY.md](./SECURITY.md)。
+本项目以 [MIT 许可证](./LICENSE)发布，用于学习和研究 HLS 及受支持的媒体下载流程，只可用于你有权访问的内容。安全报告方式与完整免责声明见 [SECURITY.md](./SECURITY.md)。
 
 ## 文档
 

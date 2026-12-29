@@ -9,22 +9,28 @@ import type {
   InspectResult,
   StartDownloadRequest
 } from '@shared/types'
+import { CHANNELS_REFERER, CHANNELS_USER_AGENT, channelsShareUrl, parseChannelsShare } from '@shared/channels'
 import { DEFAULT_SETTINGS } from '@shared/settings'
-import type {
-  InspectTweetRequest,
-  StartTwitterDownloadRequest,
-  TwitterDownloadEvent,
-  TwitterDownloadSnapshot,
-  TwitterTweetResult
+import {
+  TWITTER_USER_AGENT,
+  type InspectTweetRequest,
+  type TwitterTweetResult
 } from '@shared/twitter'
+import type {
+  DirectDownloadRequest,
+  DirectDownloadEvent,
+  DirectDownloadSnapshot
+} from '../download/direct'
 import {
   TASK_TERMINAL_STATUSES,
   type SubmitTaskRequest,
   type TaskEvent,
+  type TaskKind,
   type TaskResult,
   type TaskSnapshot,
   type TaskStatus
 } from '@shared/tasks'
+import type { inspectChannels } from '../channels/api'
 import type { InspectionSession } from '../hls/session'
 import {
   createOutputPathClaims,
@@ -52,13 +58,13 @@ export interface HlsJobEngine {
   isActive(): boolean
 }
 
-export interface TweetJobEngine {
-  getSnapshot(): TwitterDownloadSnapshot
-  start(): Promise<TwitterDownloadSnapshot>
-  pause(): Promise<TwitterDownloadSnapshot>
-  resume(): Promise<TwitterDownloadSnapshot>
-  cancel(): Promise<TwitterDownloadSnapshot>
-  retry(): Promise<TwitterDownloadSnapshot>
+export interface DirectJobEngine {
+  getSnapshot(): DirectDownloadSnapshot
+  start(): Promise<DirectDownloadSnapshot>
+  pause(): Promise<DirectDownloadSnapshot>
+  resume(): Promise<DirectDownloadSnapshot>
+  cancel(): Promise<DirectDownloadSnapshot>
+  retry(): Promise<DirectDownloadSnapshot>
   isActive(): boolean
 }
 
@@ -66,6 +72,7 @@ export interface TaskManagerDeps {
   emit: (event: TaskEvent) => void
   inspectHls: (request: InspectRequest) => Promise<HlsInspection>
   inspectTweet: (request: InspectTweetRequest) => Promise<TwitterTweetResult>
+  inspectChannels: typeof inspectChannels
   registerSession: (session: InspectionSession) => void
   removeSession: (sessionId: string) => void
   getSettings: () => AppSettings
@@ -76,31 +83,28 @@ export interface TaskManagerDeps {
     request: StartDownloadRequest,
     emit: (event: DownloadEvent) => void
   ) => HlsJobEngine
-  createTweetJob: (
-    request: StartTwitterDownloadRequest,
-    emit: (event: TwitterDownloadEvent) => void
-  ) => TweetJobEngine
-}
-
-interface CancelToken {
-  cancelled: boolean
+  createDirectJob: (
+    request: DirectDownloadRequest,
+    emit: (event: DirectDownloadEvent) => void
+  ) => DirectJobEngine
 }
 
 interface TaskRecord {
   snapshot: TaskSnapshot
   request: SubmitTaskRequest & { url: string }
-  token?: CancelToken
+  token?: AbortController
   result?: TaskResult
   sessionId?: string
   claimedPath?: string
   hlsEngine?: HlsJobEngine
-  tweetEngine?: TweetJobEngine
+  directEngine?: DirectJobEngine
   everDownloaded: boolean
 }
 
-const INSPECTING_MESSAGE: Record<'hls' | 'tweet', string> = {
+const INSPECTING_MESSAGE: Record<TaskKind, string> = {
   hls: '正在解析 m3u8 清单',
-  tweet: '正在解析推文'
+  tweet: '正在解析推文',
+  channels: '正在解析视频号分享链接'
 }
 
 function isTerminal(status: TaskStatus): boolean {
@@ -138,17 +142,28 @@ export class TaskManager {
   }
 
   submit(request: SubmitTaskRequest): TaskSnapshot {
-    if (request.kind !== 'hls' && request.kind !== 'tweet') {
+    if (request.kind !== 'hls' && request.kind !== 'tweet' && request.kind !== 'channels') {
       throw new Error('任务类型无效')
     }
-    const url = typeof request.url === 'string' ? request.url.trim() : ''
+    let url = typeof request.url === 'string' ? request.url.trim() : ''
     if (!url) {
       throw new Error('URL 不能为空')
+    }
+    if (request.kind === 'channels') {
+      if (request.channelsResolver !== undefined &&
+          request.channelsResolver !== 'yuanbao' && request.channelsResolver !== 'mtotech') {
+        throw new Error('无效的视频号解析方式')
+      }
+      const id = parseChannelsShare(url)
+      if (!id) {
+        throw new Error('无效的视频号分享链接')
+      }
+      url = channelsShareUrl(id)
     }
 
     const now = Date.now()
     const taskId = randomUUID()
-    const token: CancelToken = { cancelled: false }
+    const token = new AbortController()
     const record: TaskRecord = {
       snapshot: {
         taskId,
@@ -199,8 +214,8 @@ export class TaskManager {
     }
     if (record.hlsEngine) {
       this.handleHlsSnapshot(record, await record.hlsEngine.pause())
-    } else if (record.tweetEngine) {
-      this.handleTweetSnapshot(record, await record.tweetEngine.pause())
+    } else if (record.directEngine) {
+      this.handleDirectSnapshot(record, await record.directEngine.pause())
     }
     return structuredClone(record.snapshot)
   }
@@ -212,8 +227,8 @@ export class TaskManager {
     }
     if (record.hlsEngine) {
       this.handleHlsSnapshot(record, await record.hlsEngine.resume())
-    } else if (record.tweetEngine) {
-      this.handleTweetSnapshot(record, await record.tweetEngine.resume())
+    } else if (record.directEngine) {
+      this.handleDirectSnapshot(record, await record.directEngine.resume())
     }
     return structuredClone(record.snapshot)
   }
@@ -221,7 +236,7 @@ export class TaskManager {
   async cancel(taskId: string): Promise<TaskSnapshot> {
     const record = this.require(taskId)
     if (record.token) {
-      record.token.cancelled = true
+      record.token.abort()
       this.updateSnapshot(record, (snapshot) => ({
         ...snapshot,
         status: 'cancelled',
@@ -239,8 +254,8 @@ export class TaskManager {
       this.handleHlsSnapshot(record, await record.hlsEngine.cancel())
       return structuredClone(record.snapshot)
     }
-    if (record.tweetEngine) {
-      this.handleTweetSnapshot(record, await record.tweetEngine.cancel())
+    if (record.directEngine) {
+      this.handleDirectSnapshot(record, await record.directEngine.cancel())
       return structuredClone(record.snapshot)
     }
     return structuredClone(record.snapshot)
@@ -256,13 +271,13 @@ export class TaskManager {
       this.handleHlsSnapshot(record, await record.hlsEngine.retry())
       return structuredClone(record.snapshot)
     }
-    if (record.everDownloaded && record.tweetEngine) {
-      this.handleTweetSnapshot(record, await record.tweetEngine.retry())
+    if (record.directEngine && (record.everDownloaded || record.request.kind === 'channels')) {
+      this.handleDirectSnapshot(record, await record.directEngine.retry())
       return structuredClone(record.snapshot)
     }
 
     this.releasePreparation(record)
-    const token: CancelToken = { cancelled: false }
+    const token = new AbortController()
     record.token = token
     record.everDownloaded = false
     this.updateSnapshot(record, (snapshot) => ({
@@ -334,16 +349,18 @@ export class TaskManager {
 
   private async runInspect(
     record: TaskRecord,
-    token: CancelToken
+    token: AbortController
   ): Promise<void> {
     try {
       if (record.request.kind === 'hls') {
         await this.processHls(record, token)
+      } else if (record.request.kind === 'channels') {
+        await this.processChannels(record, token)
       } else {
         await this.processTweet(record, token)
       }
     } catch (error) {
-      if (token.cancelled || this.isGone(record)) {
+      if (this.isAborted(record, token)) {
         this.cleanupCancelledPreparation(record)
         return
       }
@@ -355,7 +372,7 @@ export class TaskManager {
 
   private async processHls(
     record: TaskRecord,
-    token: CancelToken
+    token: AbortController
   ): Promise<void> {
     const inspection = await this.deps.inspectHls({
       url: record.request.url,
@@ -438,7 +455,7 @@ export class TaskManager {
 
   private async processTweet(
     record: TaskRecord,
-    token: CancelToken
+    token: AbortController
   ): Promise<void> {
     const tweet = await this.deps.inspectTweet({
       url: record.request.url,
@@ -459,7 +476,43 @@ export class TaskManager {
       return
     }
 
-    record.result = { kind: 'tweet', result: tweet }
+    await this.prepareDirectDownload(
+      record, token, { kind: 'tweet', result: tweet }, suggestedTweetFileName(tweet, pick),
+      { variantUrl: pick.variant.url, userAgent: TWITTER_USER_AGENT }
+    )
+  }
+
+  private async processChannels(record: TaskRecord, token: AbortController): Promise<void> {
+    const id = parseChannelsShare(record.request.url)
+    if (!id) {
+      throw new Error('无效的视频号分享链接')
+    }
+    const { channelsResolver, networkMode } = record.request
+    const inspect = (signal: AbortSignal) => this.deps.inspectChannels(id, networkMode, signal, channelsResolver)
+    const { videoUrl, title, author } = await inspect(token.signal)
+    if (this.isAborted(record, token)) {
+      this.cleanupCancelledPreparation(record)
+      return
+    }
+    const fileName = `视频号_${id}.mp4`
+    await this.prepareDirectDownload(record, token, { kind: 'channels', result: { title, author } }, fileName, {
+      variantUrl: videoUrl,
+      userAgent: CHANNELS_USER_AGENT,
+      referer: CHANNELS_REFERER,
+      redirect: channelsResolver === 'mtotech' ? 'error' : undefined,
+      verifyMp4: true,
+      refreshUrl: async (signal) => (await inspect(signal)).videoUrl
+    })
+  }
+
+  private async prepareDirectDownload(
+    record: TaskRecord,
+    token: AbortController,
+    result: TaskResult,
+    fileName: string,
+    request: Omit<DirectDownloadRequest, 'outputPath' | 'networkMode'>
+  ): Promise<void> {
+    record.result = result
     this.updateSnapshot(record, (snapshot) => ({
       ...snapshot,
       status: 'preparing',
@@ -480,10 +533,7 @@ export class TaskManager {
       this.cleanupCancelledPreparation(record)
       return
     }
-    const outputPath = this.claims.claim(
-      directory,
-      suggestedTweetFileName(tweet, pick)
-    )
+    const outputPath = this.claims.claim(directory, fileName)
     record.claimedPath = outputPath
     this.updateSnapshot(record, (snapshot) => ({
       ...snapshot,
@@ -495,35 +545,35 @@ export class TaskManager {
       return
     }
 
-    const engine = this.deps.createTweetJob(
+    const engine = this.deps.createDirectJob(
       {
-        variantUrl: pick.variant.url,
+        ...request,
         outputPath,
         networkMode: record.request.networkMode
       },
-      (event) => this.handleTweetEvent(record, event)
+      (event) => this.handleDirectEvent(record, event)
     )
-    record.tweetEngine = engine
+    record.directEngine = engine
     this.startEngine(record, () => engine.start())
   }
 
   private startEngine(
     record: TaskRecord,
-    start: () => Promise<DownloadSnapshot | TwitterDownloadSnapshot>
+    start: () => Promise<DownloadSnapshot | DirectDownloadSnapshot>
   ): void {
     record.token = undefined
 
     const handleSnapshot = (
-      snapshot: DownloadSnapshot | TwitterDownloadSnapshot
+      snapshot: DownloadSnapshot | DirectDownloadSnapshot
     ): void => {
       if (record.hlsEngine) {
         this.handleHlsSnapshot(record, snapshot as DownloadSnapshot)
       } else {
-        this.handleTweetSnapshot(record, snapshot as TwitterDownloadSnapshot)
+        this.handleDirectSnapshot(record, snapshot as DirectDownloadSnapshot)
       }
     }
 
-    let startPromise: Promise<DownloadSnapshot | TwitterDownloadSnapshot>
+    let startPromise: Promise<DownloadSnapshot | DirectDownloadSnapshot>
     try {
       startPromise = start()
     } catch (error) {
@@ -579,16 +629,16 @@ export class TaskManager {
     this.publish(record)
   }
 
-  private handleTweetEvent(record: TaskRecord, event: TwitterDownloadEvent): void {
+  private handleDirectEvent(record: TaskRecord, event: DirectDownloadEvent): void {
     if (event.type !== 'snapshot') {
       return
     }
-    this.handleTweetSnapshot(record, event.snapshot)
+    this.handleDirectSnapshot(record, event.snapshot)
   }
 
-  private handleTweetSnapshot(
+  private handleDirectSnapshot(
     record: TaskRecord,
-    snapshot: TwitterDownloadSnapshot
+    snapshot: DirectDownloadSnapshot
   ): void {
     if (this.isGone(record)) {
       return
@@ -674,12 +724,12 @@ export class TaskManager {
     }
     record.result = undefined
     record.hlsEngine = undefined
-    record.tweetEngine = undefined
+    record.directEngine = undefined
     record.everDownloaded = false
   }
 
-  private isAborted(record: TaskRecord, token: CancelToken): boolean {
-    return token.cancelled || this.isGone(record)
+  private isAborted(record: TaskRecord, token: AbortController): boolean {
+    return token.signal.aborted || this.isGone(record)
   }
 
   private isGone(record: TaskRecord): boolean {

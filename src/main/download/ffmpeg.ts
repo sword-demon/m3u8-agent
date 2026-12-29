@@ -83,6 +83,14 @@ export async function concatFiles(
   }
 }
 
+export async function verifyMp4Video(path: string, signal: AbortSignal): Promise<void> {
+  await runFfmpeg([
+    '-hide_banner', '-loglevel', 'error', '-nostdin', '-xerror',
+    '-abort_on', 'empty_output', '-protocol_whitelist', 'file',
+    '-f', 'mov', '-i', path, '-map', '0:V:0', '-frames:v', '1', '-f', 'null', '-'
+  ], 0, signal)
+}
+
 export interface RunFfmpegOptions {
   videoPath: string
   audioPath?: string

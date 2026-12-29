@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Film, ListVideo, Trash2 } from 'lucide-vue-next'
 import {
+  TASK_KIND_LABELS,
   TASK_TERMINAL_STATUSES,
   TASKS_STATUS_LABELS,
   type TaskSnapshot,
@@ -77,10 +78,6 @@ function errorSummary(task: TaskSnapshot): string | undefined {
   return undefined
 }
 
-function kindLabel(task: TaskSnapshot): string {
-  return task.kind === 'tweet' ? '推文' : 'HLS'
-}
-
 function select(task: TaskSnapshot): void {
   emit('select', task.taskId)
 }
@@ -126,9 +123,9 @@ function remove(task: TaskSnapshot): void {
             @click="select(task)"
           >
             <div class="flex flex-wrap items-center gap-1.5">
-              <Badge :variant="task.kind === 'tweet' ? 'secondary' : 'default'">
+              <Badge :variant="task.kind === 'hls' ? 'default' : 'secondary'">
                 <Film class="h-3 w-3" />
-                {{ kindLabel(task) }}
+                {{ TASK_KIND_LABELS[task.kind] }}
               </Badge>
               <Badge :variant="badgeVariant(task.status)">
                 {{ TASKS_STATUS_LABELS[task.status] }}

@@ -6,11 +6,11 @@ import type {
   VariantInfo
 } from '../src/shared/types'
 import type {
-  TwitterDownloadSnapshot,
   TwitterMedia,
   TwitterTweetResult,
   TwitterVideoVariant
 } from '../src/shared/twitter'
+import type { DirectDownloadSnapshot } from '../src/main/download/direct'
 import type { TaskSnapshot } from '../src/shared/tasks'
 import {
   createOutputPathClaims,
@@ -130,8 +130,8 @@ function hlsEngineSnapshot(
 }
 
 function tweetEngineSnapshot(
-  overrides: Partial<TwitterDownloadSnapshot> = {}
-): TwitterDownloadSnapshot {
+  overrides: Partial<DirectDownloadSnapshot> = {}
+): DirectDownloadSnapshot {
   return {
     jobId: 'job-tweet',
     status: 'downloading',

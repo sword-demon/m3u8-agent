@@ -1,21 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import { createWriteStream, type WriteStream } from 'node:fs'
-import { mkdir, rename, stat, truncate, unlink } from 'node:fs/promises'
+import { mkdir, rename, rm, stat, truncate, unlink } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { finished } from 'node:stream/promises'
-import {
-  TWITTER_USER_AGENT,
-  type StartTwitterDownloadRequest,
-  type TwitterDownloadEvent,
-  type TwitterDownloadSnapshot
-} from '@shared/twitter'
+import type { DownloadStatus, NetworkMode } from '@shared/types'
 import {
   reduceDownloadState,
   type DownloadState,
   type DownloadTransition
-} from '../download/state'
-import { isNoSpaceError, toErrorMessage } from '../download/errors'
+} from './state'
+import { isNoSpaceError, toErrorMessage } from './errors'
+import { verifyMp4Video } from './ffmpeg'
 import {
+  buildHeaders,
   HttpError,
   describeHttpError,
   fetchStream,
@@ -23,19 +20,55 @@ import {
   sleep
 } from '../hls/http'
 
+export interface DirectDownloadRequest {
+  variantUrl: string
+  outputPath: string
+  networkMode?: NetworkMode
+  userAgent: string
+  referer?: string
+  redirect?: RequestRedirect
+  verifyMp4?: boolean
+  refreshUrl?: (signal: AbortSignal) => Promise<string>
+}
+
+export interface DirectDownloadSnapshot {
+  jobId: string | null
+  status: DownloadStatus
+  message: string
+  bytesDownloaded: number
+  totalBytes?: number
+  speedBytesPerSecond: number
+  percent: number
+  outputPath?: string
+  error?: string
+  startedAt?: number
+  updatedAt: number
+  canPause: boolean
+  canResume: boolean
+  canCancel: boolean
+  canRetry: boolean
+}
+
+export type DirectDownloadEvent = {
+  type: 'snapshot'
+  snapshot: DirectDownloadSnapshot
+}
+
 const IDLE_TIMEOUT_MS = 30_000
 
 /**
- * 单文件直链下载：`video.twimg.com` 支持 `Range` 与精确 `content-range`，
- * 因此暂停/继续只要 abort 当前连接、保留 `.part`，再用 `Range: bytes=<已写>-` 续传。
+ * 暂停时取消连接并保留 .part，继续时使用 Range 续传。
  */
-export class TwitterDownloadJob {
+export class DirectDownloadJob {
   readonly id = randomUUID()
-  private readonly request: StartTwitterDownloadRequest
-  private readonly emit: (event: TwitterDownloadEvent) => void
+  private readonly request: DirectDownloadRequest
+  private variantUrl: string
+  private readonly emit: (event: DirectDownloadEvent) => void
   private controller: AbortController | null = null
   private state: DownloadState = { status: 'idle', message: '等待开始' }
   private stopRequested = false
+  private cancellation?: Promise<void>
+  private refreshPending = false
   private running = false
   private totalBytes?: number
   private bytesDownloaded = 0
@@ -44,14 +77,15 @@ export class TwitterDownloadJob {
   private lastEmitAt = 0
 
   constructor(
-    request: StartTwitterDownloadRequest,
-    emit: (event: TwitterDownloadEvent) => void
+    request: DirectDownloadRequest,
+    emit: (event: DirectDownloadEvent) => void
   ) {
     this.request = request
+    this.variantUrl = request.variantUrl
     this.emit = emit
   }
 
-  getSnapshot(): TwitterDownloadSnapshot {
+  getSnapshot(): DirectDownloadSnapshot {
     const percent =
       this.state.status === 'completed'
         ? 100
@@ -81,14 +115,10 @@ export class TwitterDownloadJob {
       error: this.state.error,
       startedAt: this.startedAt,
       updatedAt: this.updatedAt,
-      canPause:
-        this.state.status === 'preparing' ||
-        this.state.status === 'downloading',
-      canResume: this.state.status === 'paused',
-      canCancel:
-        this.state.status === 'preparing' ||
-        this.state.status === 'downloading' ||
-        this.state.status === 'paused',
+      canPause: !this.stopRequested &&
+        (this.state.status === 'preparing' || this.state.status === 'downloading'),
+      canResume: !this.cancellation && !this.running && this.state.status === 'paused',
+      canCancel: !this.cancellation && this.isActive(),
       canRetry: this.state.status === 'failed'
     }
   }
@@ -101,37 +131,34 @@ export class TwitterDownloadJob {
     )
   }
 
-  async start(): Promise<TwitterDownloadSnapshot> {
+  async start(): Promise<DirectDownloadSnapshot> {
     if (this.running) {
       return this.getSnapshot()
     }
     this.stopRequested = false
     this.transition({ type: 'prepare', message: '准备下载任务' })
-    // 新任务不复用旧 .part（跨重启不续传，见 ADR-0005）；pause/resume/retry 才复用。
-    await this.removePartFile()
-    await this.runAttempt()
+    // 新任务不会复用上次进程遗留的 .part。
+    await this.runAttempt(true)
     return this.getSnapshot()
   }
 
-  async pause(): Promise<TwitterDownloadSnapshot> {
-    if (
-      this.state.status !== 'downloading' &&
-      this.state.status !== 'preparing'
-    ) {
+  async pause(): Promise<DirectDownloadSnapshot> {
+    if (!this.getSnapshot().canPause) {
       return this.getSnapshot()
     }
     this.stopRequested = true
-    this.transition({ type: 'pause', message: '正在暂停' })
     this.controller?.abort()
     while (this.running) {
       await sleep(40)
     }
-    this.transition({ type: 'pause', message: '已暂停' })
+    if (!this.cancellation) {
+      this.transition({ type: 'pause', message: '已暂停' })
+    }
     return this.getSnapshot()
   }
 
-  async resume(): Promise<TwitterDownloadSnapshot> {
-    if (this.state.status !== 'paused') {
+  async resume(): Promise<DirectDownloadSnapshot> {
+    if (!this.getSnapshot().canResume) {
       return this.getSnapshot()
     }
     this.stopRequested = false
@@ -140,22 +167,32 @@ export class TwitterDownloadJob {
     return this.getSnapshot()
   }
 
-  async cancel(): Promise<TwitterDownloadSnapshot> {
-    this.stopRequested = true
-    this.transition({ type: 'cancel' })
+  async cancel(): Promise<DirectDownloadSnapshot> {
+    if (!this.cancellation && this.isActive()) {
+      this.stopRequested = true
+      this.cancellation = this.finishCancellation()
+      this.emitNow()
+    }
+    await this.cancellation
+    return this.getSnapshot()
+  }
+
+  private async finishCancellation(): Promise<void> {
     this.controller?.abort()
     while (this.running) {
       await sleep(40)
     }
     await this.removePartFile()
-    return this.getSnapshot()
+    // 清理完成后才能释放目标路径给下一个任务。
+    this.transition({ type: 'cancel' })
   }
 
-  async retry(): Promise<TwitterDownloadSnapshot> {
+  async retry(): Promise<DirectDownloadSnapshot> {
     if (this.state.status !== 'failed') {
       return this.getSnapshot()
     }
     this.stopRequested = false
+    this.refreshPending = Boolean(this.request.refreshUrl)
     this.transition({ type: 'prepare', message: '重试下载' })
     await this.runAttempt()
     return this.getSnapshot()
@@ -181,7 +218,7 @@ export class TwitterDownloadJob {
     this.emitNow()
   }
 
-  private async runAttempt(): Promise<void> {
+  private async runAttempt(resetPartial = false): Promise<void> {
     if (this.running) {
       return
     }
@@ -192,6 +229,20 @@ export class TwitterDownloadJob {
 
     try {
       await mkdir(dirname(this.request.outputPath), { recursive: true })
+      signal.throwIfAborted()
+      if (resetPartial) {
+        await rm(partPath, { force: true })
+      }
+      if (this.refreshPending && this.request.refreshUrl) {
+        const variantUrl = await this.request.refreshUrl(signal)
+        signal.throwIfAborted()
+        await rm(partPath, { force: true })
+        this.variantUrl = variantUrl
+        this.totalBytes = undefined
+        this.bytesDownloaded = 0
+        this.refreshPending = false
+      }
+      signal.throwIfAborted()
       if (this.totalBytes === undefined) {
         this.totalBytes = await this.probe(signal)
       }
@@ -206,12 +257,11 @@ export class TwitterDownloadJob {
         this.totalBytes > 0 &&
         offset === this.totalBytes
       ) {
-        await this.finalize(partPath)
+        await this.finalize(partPath, signal)
         return
       }
 
       if (this.stopRequested) {
-        this.transition({ type: 'pause', message: '已暂停' })
         return
       }
 
@@ -219,7 +269,6 @@ export class TwitterDownloadJob {
       await this.downloadInto(partPath, signal)
 
       if (this.stopRequested || signal.aborted) {
-        this.transition({ type: 'pause', message: '已暂停' })
         return
       }
 
@@ -228,13 +277,9 @@ export class TwitterDownloadJob {
         throw new Error('下载未完成，请重试')
       }
       this.bytesDownloaded = downloaded
-      await this.finalize(partPath)
+      await this.finalize(partPath, signal)
     } catch (error) {
-      if (this.state.status === 'cancelled') {
-        return
-      }
       if (this.stopRequested || signal.aborted) {
-        this.transition({ type: 'pause', message: '已暂停' })
         return
       }
       if (isNoSpaceError(error)) {
@@ -248,9 +293,19 @@ export class TwitterDownloadJob {
     }
   }
 
-  private async finalize(partPath: string): Promise<void> {
+  private async finalize(partPath: string, signal: AbortSignal): Promise<void> {
     if (this.stopRequested || this.isCancelled()) {
       return
+    }
+    if (this.request.verifyMp4) {
+      try {
+        await verifyMp4Video(partPath, signal)
+      } catch (error) {
+        signal.throwIfAborted()
+        await rm(partPath, { force: true })
+        throw new Error(`视频号 MP4 校验失败：${toErrorMessage(error)}`)
+      }
+      signal.throwIfAborted()
     }
     await rename(partPath, this.request.outputPath)
     if (this.isCancelled()) {
@@ -291,10 +346,7 @@ export class TwitterDownloadJob {
     offset: number,
     signal: AbortSignal
   ): Promise<void> {
-    const headers: Record<string, string> = {
-      Accept: '*/*',
-      'User-Agent': TWITTER_USER_AGENT
-    }
+    const headers = buildHeaders({ userAgent: this.request.userAgent, referer: this.request.referer })
     if (offset > 0) {
       headers.Range = `bytes=${offset}-`
     }
@@ -309,11 +361,11 @@ export class TwitterDownloadJob {
 
     try {
       const response = await fetchStream(
-        this.request.variantUrl,
+        this.variantUrl,
         {
           method: 'GET',
           headers,
-          redirect: 'follow',
+          redirect: this.request.redirect ?? 'follow',
           signal: AbortSignal.any([signal, idleController.signal])
         },
         this.request.networkMode ?? 'system'
@@ -326,7 +378,7 @@ export class TwitterDownloadJob {
         }
         throw new HttpError(
           416,
-          this.request.variantUrl,
+          this.variantUrl,
           'HTTP 416：Range 超出资源范围'
         )
       }
@@ -335,7 +387,7 @@ export class TwitterDownloadJob {
         throw makeHttpError(
           response.status,
           response.statusText,
-          this.request.variantUrl
+          this.variantUrl
         )
       }
 
@@ -388,6 +440,7 @@ export class TwitterDownloadJob {
         await finished(writer)
       } catch (error) {
         writer.destroy()
+        await finished(writer).catch(() => undefined)
         throw error
       } finally {
         reader.releaseLock()
@@ -415,15 +468,14 @@ export class TwitterDownloadJob {
     const timeout = AbortSignal.timeout(20_000)
     try {
       const response = await fetchStream(
-        this.request.variantUrl,
+        this.variantUrl,
         {
           method: 'GET',
-          headers: {
-            Accept: '*/*',
-            'User-Agent': TWITTER_USER_AGENT,
-            Range: 'bytes=0-0'
-          },
-          redirect: 'follow',
+          headers: buildHeaders(
+            { userAgent: this.request.userAgent, referer: this.request.referer },
+            { start: 0, end: 0 }
+          ),
+          redirect: this.request.redirect ?? 'follow',
           signal: AbortSignal.any([signal, timeout])
         },
         this.request.networkMode ?? 'system'
@@ -433,7 +485,7 @@ export class TwitterDownloadJob {
         throw makeHttpError(
           response.status,
           response.statusText,
-          this.request.variantUrl
+          this.variantUrl
         )
       }
       const total = totalFromResponse(response)
@@ -448,7 +500,7 @@ export class TwitterDownloadJob {
   }
 
   private isCancelled(): boolean {
-    return this.state.status === 'cancelled'
+    return this.cancellation !== undefined
   }
 
   private partPath(): string {

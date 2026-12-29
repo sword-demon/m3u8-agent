@@ -7,6 +7,7 @@ import type {
   SetKeyOverridesRequest
 } from '@shared/types'
 import type { SubmitTaskRequest } from '@shared/tasks'
+import { setYuanbaoCookie } from './channels/api'
 import { getFfmpegStatus } from './download/ffmpeg'
 import { createLocalMediaUrl } from './media-protocol'
 import { getSession } from './session-store'
@@ -17,6 +18,7 @@ export const taskManager = createTaskManager()
 
 export function registerIpcHandlers(): void {
   ipcMain.handle('app:version', () => app.getVersion())
+  ipcMain.handle('channels:set-yuanbao-cookie', (_event, cookie: string) => setYuanbaoCookie(cookie))
 
   ipcMain.handle('task:submit', (_event, request: SubmitTaskRequest) =>
     taskManager.submit(request)

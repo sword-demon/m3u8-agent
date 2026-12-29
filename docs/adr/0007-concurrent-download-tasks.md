@@ -4,6 +4,7 @@
 
 ## Consequences
 
+- 视频号分享链接也创建独立的 **Download Task**，解析成功后自动下载到同一输出目录。
 - [ADR 0005](0005-single-foreground-download-job.md) 被本 ADR 取代；**Download Job** 成为 **Download Task** 内部的执行引擎。
 - 下载前的选项编辑（清晰度、转码模式、保存路径）暂不提供，任务按默认选项自动开始。
 - 暂不做全局并发上限、任务持久化与历史记录；需要时另立 ADR。

@@ -149,17 +149,18 @@ export async function fetchResource(
 
 /**
  * 流式请求：调用方直接读取 `response.body`，用于单文件直链下载。
- * 与 `fetchResource` 共享 `NetworkMode` 的会话选择，但不缓冲响应体。
+ * 签名地址不进 HTTP 缓存，Cookie 只通过调用方显式设置的请求头发送。
  */
 export async function fetchStream(
   url: string,
   init: RequestInit,
   networkMode: NetworkMode = 'system'
 ): Promise<Response> {
+  const request: RequestInit = { ...init, cache: 'no-store', credentials: 'omit' }
   if (networkMode === 'direct') {
-    return (await getDirectSession()).fetch(url, init)
+    return (await getDirectSession()).fetch(url, request)
   }
-  return net.fetch(url, init)
+  return net.fetch(url, request)
 }
 
 export async function fetchText(
