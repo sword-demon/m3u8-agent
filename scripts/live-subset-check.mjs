@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { mkdir, stat } from 'node:fs/promises'
+import { mkdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { _electron as electron } from 'playwright'
 
@@ -55,6 +55,7 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const localUrl = `http://127.0.0.1:${server.address().port}/short.m3u8`
 
 await mkdir(dirname(outputPath), { recursive: true })
+await rm(outputPath, { force: true })
 
 const app = await electron.launch({
   executablePath,
@@ -79,16 +80,42 @@ await app.evaluate(({ BrowserWindow }) => {
 })
 await page.waitForTimeout(300)
 
+let originalSettings = null
+
+async function restoreSettings() {
+  if (!originalSettings) {
+    return
+  }
+  await page
+    .evaluate(async (settings) => {
+      await window.api.updateSettings({
+        theme: settings.theme,
+        networkMode: settings.networkMode,
+        concurrency: settings.concurrency,
+        outputDir: settings.outputDir,
+        listDensity: settings.listDensity
+      })
+    }, originalSettings)
+    .catch(() => {})
+}
+
 try {
   await page.waitForSelector('text=M3U8 Agent', { timeout: 15_000 })
+  originalSettings = await page.evaluate(() => window.api.getSettings())
 
   await page.locator('header button[aria-label="设置"]').click()
   const settingsDialog = page.getByRole('dialog')
   await settingsDialog
     .locator('[data-testid="network-mode-select"]')
     .selectOption(networkMode)
+  await settingsDialog.locator('select').nth(1).selectOption(concurrency)
   await settingsDialog.getByRole('button', { name: '保存设置' }).click()
   await page.waitForTimeout(300)
+
+  await page.evaluate(
+    (directory) => window.api.updateSettings({ outputDir: directory }),
+    dirname(outputPath)
+  )
 
   await page.getByRole('button', { name: /请求头/ }).click()
   await page.locator('input[placeholder*="Mozilla"]').fill(userAgent)
@@ -114,8 +141,9 @@ try {
     })
   )
   await page.getByRole('button', { name: '解析链接' }).click()
+  let task
   try {
-    await page.waitForSelector('text=总时长', { timeout: 30_000 })
+    task = await waitForInspection(page)
   } catch {
     const body = await page.locator('body').innerText()
     console.error(
@@ -133,6 +161,16 @@ try {
     )
     throw new Error('manifest parse did not complete')
   }
+  if (task.status === 'failed' || task.status === 'cancelled') {
+    throw new Error(task.error || task.message || `task ${task.status}`)
+  }
+
+  const taskResult = await page.evaluate(
+    (taskId) => window.api.getTaskResult(taskId),
+    task.taskId
+  )
+  const inspectResult = taskResult.result
+  await page.waitForSelector('text=总时长', { timeout: 30_000 })
   await page.waitForTimeout(500)
 
   const summaryText = await page.locator('body').innerText()
@@ -140,28 +178,20 @@ try {
   if (Number(countMatch?.[1]) !== segmentLimit) {
     throw new Error(`expected ${segmentLimit} segments, got ${countMatch?.[1]}`)
   }
-
-  await page
-    .locator('[data-testid="concurrency-select"]')
-    .selectOption(concurrency)
-
-  await app.evaluate(
-    ({ dialog }, path) => {
-      dialog.showSaveDialog = async () => ({
-        canceled: false,
-        filePath: path
-      })
-    },
-    outputPath
-  )
-  await page.getByRole('button', { name: '开始下载' }).click()
+  if (inspectResult.segmentCount !== segmentLimit) {
+    throw new Error(
+      `inspected segmentCount ${inspectResult.segmentCount} !== ${segmentLimit}`
+    )
+  }
 
   const started = Date.now()
   let finalSnapshot = null
   while (Date.now() - started < 10 * 60 * 1000) {
-    const snapshot = await page.evaluate(
-      async () => await window.api.getDownloadSnapshot()
-    )
+    const tasks = await page.evaluate(() => window.api.listTasks())
+    const snapshot = tasks.find((item) => item.taskId === task.taskId)
+    if (!snapshot) {
+      throw new Error('task disappeared from task list')
+    }
     finalSnapshot = snapshot
     console.log(
       JSON.stringify({
@@ -186,6 +216,15 @@ try {
     throw new Error('subset download did not complete')
   }
 
+  const generatedPath = finalSnapshot.outputPath
+  if (!generatedPath) {
+    throw new Error('completed snapshot has no outputPath')
+  }
+  if (generatedPath !== outputPath) {
+    await rm(outputPath, { force: true })
+    await rename(generatedPath, outputPath)
+  }
+
   const info = await stat(outputPath)
   const probe = spawnSync(
     'ffprobe',
@@ -200,24 +239,54 @@ try {
     ],
     { encoding: 'utf8' }
   )
+  const duration = Number((probe.stdout || '').trim())
+  if (!(duration > 0)) {
+    throw new Error(`ffprobe returned invalid duration: ${probe.stderr || ''}`)
+  }
   console.log(
     JSON.stringify(
       {
         ok: true,
+        taskId: task.taskId,
         sourceUrl,
         localManifest: localUrl,
         segmentLimit,
+        generatedPath,
         outputPath,
         outputBytes: info.size,
-        duration: Number((probe.stdout || '').trim())
+        duration,
+        encrypted: inspectResult.encrypted,
+        container: inspectResult.container,
+        consoleErrors
       },
       null,
       2
     )
   )
 } finally {
+  await restoreSettings()
   await app.close().catch(() => {})
   await new Promise((resolve) => server.close(resolve))
+}
+
+async function waitForInspection(page, timeoutMs = 90_000) {
+  const started = Date.now()
+  let lastMessage = null
+  while (Date.now() - started < timeoutMs) {
+    const tasks = await page.evaluate(() => window.api.listTasks())
+    const task = tasks.find((item) => item.sourceUrl === localUrl)
+    if (task) {
+      if (task.status === 'failed' || task.status === 'cancelled') {
+        return task
+      }
+      if (task.hasResult) {
+        return task
+      }
+      lastMessage = task.error || task.message
+    }
+    await page.waitForTimeout(500)
+  }
+  throw new Error(`task did not start preparing: ${lastMessage || 'timeout'}`)
 }
 
 function buildShortenedManifest(input, baseUrl, limit) {
