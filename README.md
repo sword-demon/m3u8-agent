@@ -1,6 +1,8 @@
-# M3U8 Agent
+# StreamQuay
 
-本地 HLS 检查、预览与 MP4 导出客户端，也支持下载 X/Twitter 公开推文视频和微信视频号分享视频。基于 Electron、Vue 3、TypeScript、Tailwind CSS 和 shadcn-vue 风格组件实现。当前版本 `0.7.0`，支持构建 macOS arm64 与 Windows x64。v0.7.0 的 GitHub Release 提供 macOS arm64 DMG。
+StreamQuay 是面向 macOS 和 Windows 的桌面视频下载工具，支持 HLS 检查与预览、MP4 导出，以及 X/Twitter 公开推文视频和微信视频号分享视频下载。基于 Electron、Vue 3 和 TypeScript。
+
+[v0.7.0 下载](https://github.com/sword-demon/streamquay/releases/tag/v0.7.0)提供 macOS arm64 DMG、Windows x64 安装版、便携版和 ZIP。该版本的应用和安装包使用原名 `M3U8 Agent`。
 
 ## 功能
 
