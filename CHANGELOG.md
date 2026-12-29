@@ -1,3 +1,16 @@
+## 0.7.0 - 2026-12-29
+
+### Features
+- Download WeChat Channels videos from short links, preview links, or share text. Each link creates a separate download task and saves an MP4 for in-app playback.
+- Use Yuanbao by default with a user-supplied Cookie. The opt-in third-party mode sends the share link to `v.mtotech.com` without a Cookie.
+
+### Fixes
+- Disable session cookies and HTTP caching for Channels requests. Send the manually supplied Yuanbao Cookie only to Yuanbao.
+- Wait for writes and partial file cleanup to finish before releasing a cancelled task's output path.
+- Refresh signed media URLs on retry and finish an interrupted refresh when resuming a paused retry.
+- Verify video decoding before saving Channels MP4s. Save HLS request headers even when Yuanbao Cookie validation fails.
+- Preserve rejection of embedded credentials and non-default ports in share links while clarifying the check to resolve a GitGuardian alert.
+
 ## 0.6.0 - 2026-12-29
 
 ### Features

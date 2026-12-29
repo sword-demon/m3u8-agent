@@ -1,6 +1,6 @@
 # M3U8 Agent
 
-本地 HLS 检查、预览与 MP4 导出客户端，也支持下载 X/Twitter 公开推文视频和微信视频号分享视频。基于 Electron、Vue 3、TypeScript、Tailwind CSS 和 shadcn-vue 风格组件实现。当前版本 `0.6.0`，支持 macOS arm64 与 Windows x64。
+本地 HLS 检查、预览与 MP4 导出客户端，也支持下载 X/Twitter 公开推文视频和微信视频号分享视频。基于 Electron、Vue 3、TypeScript、Tailwind CSS 和 shadcn-vue 风格组件实现。当前版本 `0.7.0`，支持构建 macOS arm64 与 Windows x64。v0.7.0 的 GitHub Release 提供 macOS arm64 DMG。
 
 ## 功能
 
@@ -129,13 +129,13 @@ pnpm package:mac   # macOS arm64
 pnpm package:win   # Windows x64
 ```
 
-macOS 产物为 `release/M3U8 Agent-0.6.0-arm64.dmg`。`.app` 在 `afterPack` 阶段执行 ad-hoc bundle 签名，未做 Developer ID 公证。通过网络分发 dmg 后，首次打开可能需要右键选择“打开”。这是 v1 的明确边界，不包含自动更新。
+macOS 产物为 `release/M3U8 Agent-0.7.0-arm64.dmg`。`.app` 在 `afterPack` 阶段执行 ad-hoc bundle 签名，未做 Developer ID 公证。通过网络分发 dmg 后，首次打开可能需要右键选择“打开”。这是 v1 的明确边界，不包含自动更新。
 
 Windows 产物（`electron-builder --win --x64`）为：
 
-- `release/M3U8 Agent-0.6.0-x64-setup.exe`：NSIS 安装包，非 one-click，可选择安装目录，创建桌面与开始菜单快捷方式（`M3U8 Agent`），按当前用户安装。
-- `release/M3U8 Agent-0.6.0-x64-portable.exe`：免安装单文件。
-- `release/M3U8 Agent-0.6.0-x64.zip`：解压即用目录。
+- `release/M3U8 Agent-0.7.0-x64-setup.exe`：NSIS 安装包，非 one-click，可选择安装目录，创建桌面与开始菜单快捷方式（`M3U8 Agent`），按当前用户安装。
+- `release/M3U8 Agent-0.7.0-x64-portable.exe`：免安装单文件。
+- `release/M3U8 Agent-0.7.0-x64.zip`：解压即用目录。
 
 `pnpm package:win` 首次运行会联网下载 Windows ffmpeg（约 37MB 压缩包，解压后约 104MB），产物在 `resources/ffmpeg-win32-x64/`，该目录不随仓库提交。Windows 产物未做代码签名，首次运行可能出现 SmartScreen 提示，需要选择“更多信息 → 仍要运行”。
 
