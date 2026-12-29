@@ -12,7 +12,7 @@
 skill 本身不下载视频，它驱动本仓库的打包产物。任何 agent 执行前都先确认：
 
 ```bash
-test -x 'release/mac-arm64/M3U8 Agent.app/Contents/MacOS/M3U8 Agent' && echo app-ok
+test -x 'release/mac-arm64/StreamQuay.app/Contents/MacOS/StreamQuay' && echo app-ok
 ```
 
 没有 `app-ok` 就先按项目 README 打包，再使用本 skill。

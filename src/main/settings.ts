@@ -11,6 +11,16 @@ import type {
 
 let loaded: AppSettings | null = null
 
+export function preserveUserDataPath(): void {
+  if (app.commandLine.hasSwitch('user-data-dir')) {
+    return
+  }
+  // Keep the existing settings and single-instance lock across the rename.
+  const path = join(app.getPath('appData'), 'M3U8 Agent')
+  mkdirSync(path, { recursive: true, mode: 0o700 })
+  app.setPath('userData', path)
+}
+
 function settingsPath(): string {
   return join(app.getPath('userData'), 'settings.json')
 }

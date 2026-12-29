@@ -1,5 +1,4 @@
 appId: com.m3u8agent.app
-productName: M3U8 Agent
 directories:
   output: release
   buildResources: build
@@ -65,7 +64,6 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: M3U8 Agent
   artifactName: ${productName}-${version}-${arch}-setup.${ext}
 portable:
   artifactName: ${productName}-${version}-${arch}-portable.${ext}

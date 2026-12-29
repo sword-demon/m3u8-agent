@@ -6,9 +6,9 @@ import {
   registerMediaProtocol,
   registerMediaScheme
 } from './media-protocol'
-import { getSettings, saveWindowBounds } from './settings'
+import { getSettings, preserveUserDataPath, saveWindowBounds } from './settings'
 
-app.setName('M3U8 Agent')
+preserveUserDataPath()
 registerMediaScheme()
 
 let quitting = false

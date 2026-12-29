@@ -15,7 +15,7 @@ const userAgent =
 const referer = process.env.LIVE_REFERER ?? ''
 const executablePath =
   process.env.E2E_EXECUTABLE ||
-  'release/mac-arm64/M3U8 Agent.app/Contents/MacOS/M3U8 Agent'
+  'release/mac-arm64/StreamQuay.app/Contents/MacOS/StreamQuay'
 
 if (!sourceUrl || !outputPath) {
   throw new Error('LIVE_URL and LIVE_OUTPUT are required')
@@ -100,7 +100,7 @@ async function restoreSettings() {
 }
 
 try {
-  await page.waitForSelector('text=M3U8 Agent', { timeout: 15_000 })
+  await page.getByRole('heading', { name: /^(StreamQuay|M3U8 Agent)$/ }).waitFor({ timeout: 15_000 })
   originalSettings = await page.evaluate(() => window.api.getSettings())
 
   await page.locator('header button[aria-label="设置"]').click()

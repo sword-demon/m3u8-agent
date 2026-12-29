@@ -16,7 +16,7 @@ description: 从 m3u8/HLS 链接解析清单并下载导出 MP4（download an m3
 - 打包产物存在，先检查：
 
 ```bash
-test -x 'release/mac-arm64/M3U8 Agent.app/Contents/MacOS/M3U8 Agent' && echo app-ok
+test -x 'release/mac-arm64/StreamQuay.app/Contents/MacOS/StreamQuay' && echo app-ok
 ```
 
 输出 `app-ok` 才继续；缺产物时向 owner 确认，不要自行猜测构建命令。

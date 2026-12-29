@@ -1,7 +1,8 @@
 {
   "name": "m3u8-agent",
+  "productName": "StreamQuay",
   "version": "0.7.0",
-  "description": "Local HLS inspector, player and downloader",
+  "description": "Desktop video downloader for HLS, X/Twitter, and WeChat Channels",
   "main": "./out/main/index.js",
   "author": "m3u8-agent",
   "license": "MIT",

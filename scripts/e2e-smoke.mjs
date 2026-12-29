@@ -1,6 +1,7 @@
+import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { extname, join, normalize } from 'node:path'
@@ -549,7 +550,8 @@ fmp4.m3u8
 )
 
 const executablePath = process.env.E2E_EXECUTABLE
-const userDataArg = `--user-data-dir=${join(fixtureDir, 'profile')}`
+const profile = join(fixtureDir, 'profile')
+const userDataArg = `--user-data-dir=${profile}`
 const app = await electron.launch({
   ...(executablePath
     ? { executablePath, args: [userDataArg] }
@@ -585,7 +587,11 @@ page.on('pageerror', (error) => {
 let originalSettings = null
 
 try {
-  await page.waitForSelector('text=M3U8 Agent')
+  await page.getByRole('heading', { name: 'StreamQuay', exact: true }).waitFor()
+  const identity = await app.evaluate(({ app }) => ({ name: app.getName(), userData: app.getPath('userData') }))
+  assert.equal(identity.name, 'StreamQuay')
+  assert.equal(await realpath(identity.userData), await realpath(profile))
+  assert.equal(await page.title(), 'StreamQuay')
   originalSettings = await page.evaluate(() => window.api.getSettings())
   const downloadsDir = join(fixtureDir, 'outputs')
   await mkdir(downloadsDir, { recursive: true })
