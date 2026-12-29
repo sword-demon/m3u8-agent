@@ -97,7 +97,7 @@ pnpm package:win
 可用打包产物复跑同一套测试：
 
 ```bash
-E2E_EXECUTABLE='release/mac-arm64/M3U8 Agent.app/Contents/MacOS/M3U8 Agent' \
+E2E_EXECUTABLE='release/mac-arm64/StreamQuay.app/Contents/MacOS/StreamQuay' \
   node scripts/e2e-smoke.mjs
 ```
 
@@ -131,17 +131,24 @@ pnpm package:mac   # macOS arm64
 pnpm package:win   # Windows x64
 ```
 
-macOS 产物为 `release/M3U8 Agent-0.7.0-arm64.dmg`。`.app` 在 `afterPack` 阶段执行 ad-hoc bundle 签名，未做 Developer ID 公证。通过网络分发 dmg 后，首次打开可能需要右键选择“打开”。这是 v1 的明确边界，不包含自动更新。
+macOS 产物为 `release/StreamQuay-<版本>-arm64.dmg`。`.app` 在 `afterPack` 阶段执行 ad-hoc bundle 签名，未做 Developer ID 公证。通过网络分发 dmg 后，首次打开可能需要右键选择“打开”。这是 v1 的明确边界，不包含自动更新。
 
 Windows 产物（`electron-builder --win --x64`）为：
 
-- `release/M3U8 Agent-0.7.0-x64-setup.exe`：NSIS 安装包，非 one-click，可选择安装目录，创建桌面与开始菜单快捷方式（`M3U8 Agent`），按当前用户安装。
-- `release/M3U8 Agent-0.7.0-x64-portable.exe`：免安装单文件。
-- `release/M3U8 Agent-0.7.0-x64.zip`：解压即用目录。
+- `release/StreamQuay-<版本>-x64-setup.exe`：NSIS 安装包，非 one-click，可选择安装目录，创建桌面与开始菜单快捷方式（`StreamQuay`），按当前用户安装。
+- `release/StreamQuay-<版本>-x64-portable.exe`：免安装单文件。
+- `release/StreamQuay-<版本>-x64.zip`：解压即用目录。
 
 `pnpm package:win` 首次运行会联网下载 Windows ffmpeg（约 37MB 压缩包，解压后约 104MB），产物在 `resources/ffmpeg-win32-x64/`，该目录不随仓库提交。Windows 产物未做代码签名，首次运行可能出现 SmartScreen 提示，需要选择“更多信息 → 仍要运行”。
 
 Windows 包是在 macOS 上通过 electron-builder 的 NSIS bundle 交叉构建的（不需要 Wine），尚未在真实 Windows 机器上跑端到端测试；`h264_mf` 兼容转码也只做了静态产物校验。
+
+### 从 M3U8 Agent 升级
+
+StreamQuay 继续使用原应用 ID `com.m3u8agent.app`，并读取原用户数据目录中的 `settings.json`。主题、网络模式、并发数、下载目录和窗口尺寸会沿用旧版设置。
+
+- **macOS**：退出旧应用，把 `StreamQuay.app` 拖到「应用程序」。两个应用文件名不同，确认新版正常后可移走旧的 `M3U8 Agent.app`。用户数据保留在 `~/Library/Application Support/M3U8 Agent`。
+- **Windows**：运行新的 NSIS 安装包可沿用旧版安装记录。设置保留在 `%APPDATA%\M3U8 Agent`。
 
 ## 许可与免责
 

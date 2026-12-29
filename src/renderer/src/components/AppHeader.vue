@@ -37,7 +37,7 @@ const isMac = window.api.platform === 'darwin'
       <div class="min-w-0">
         <div class="flex items-center gap-2">
           <h1 class="truncate text-sm font-semibold tracking-tight">
-            M3U8 Agent
+            StreamQuay
           </h1>
           <Badge variant="outline" class="hidden sm:inline-flex">
             LOCAL · v{{ version || '0.1.0' }}
