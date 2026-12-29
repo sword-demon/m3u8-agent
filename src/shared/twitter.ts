@@ -61,7 +61,10 @@ export interface TwitterTweetResult {
 export interface InspectTweetRequest {
   url: string
   networkMode?: NetworkMode
+  resolver?: TwitterResolver
 }
+
+export type TwitterResolver = 'syndication' | 'fxtwitter'
 
 /**
  * syndication 接口只要求 `User-Agent` 非空；显式给桌面 Chrome UA 以免被拒。
@@ -69,6 +72,8 @@ export interface InspectTweetRequest {
  */
 export const TWITTER_USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
+
+export const FXTWITTER_USER_AGENT = 'StreamQuay/0.7'
 
 const STATUS_URL_PATTERN =
   /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?:[A-Za-z0-9_]{1,20}|i(?:\/web)?)\/status(?:es)?\/(\d{1,19})(?=[/?#]|$)/i
@@ -215,6 +220,106 @@ function mapMediaList(value: unknown): TwitterMedia[] {
   return value
     .map((entry, index) => mapMedia(entry, index))
     .filter((media): media is TwitterMedia => media !== null)
+}
+
+/** Map the FxTwitter API v2 status envelope into the app's tweet model. */
+export function mapFxTweetResult(
+  payload: unknown,
+  inputUrl: string
+): TwitterTweetResult {
+  const envelope = asRecord(payload)
+  const status = asRecord(envelope?.status)
+  const tweetId = parseTweetStatusUrl(inputUrl)?.tweetId
+  if (!tweetId) {
+    throw new TwitterInspectError('BAD_ID', '推文 ID 格式不正确（应为 1–19 位数字）')
+  }
+  if (!envelope || envelope.code !== 200 || !status) {
+    const code = readNumber(envelope, 'code')
+    if (code === 404) {
+      throw new TwitterInspectError('NOT_FOUND', '推文不存在或链接有误')
+    }
+    if (code === 401 || code === 403) {
+      throw new TwitterInspectError('UNAVAILABLE', '推文当前不可公开访问')
+    }
+    if (envelope?.code === 200 && !status) {
+      throw new TwitterInspectError('UNAVAILABLE', '推文当前不可公开访问')
+    }
+    throw new TwitterInspectError('UNEXPECTED', 'FxTwitter 未返回可识别的推文数据')
+  }
+
+  const rawMedia = asRecord(status.media)
+  const entries = Array.isArray(rawMedia?.all)
+    ? rawMedia.all
+    : Array.isArray(rawMedia?.videos)
+      ? rawMedia.videos
+      : []
+  const media = entries.flatMap((entry, index): TwitterMedia[] => {
+    const item = asRecord(entry)
+    if (!item) {
+      return []
+    }
+    const type = readString(item, 'type')
+    if (type !== 'video' && type !== 'gif') {
+      return []
+    }
+    const formats = Array.isArray(item.formats) ? item.formats : []
+    const variants = formats.flatMap((format): TwitterVideoVariant[] => {
+      const variant = asRecord(format)
+      const url = readString(variant, 'url')
+      if (!url || readString(variant, 'container') !== 'mp4') {
+        return []
+      }
+      const resolution = resolutionFromUrl(url)
+      return [{
+        url,
+        contentType: 'video/mp4',
+        bitrate: readNumber(variant, 'bitrate'),
+        width: readNumber(variant, 'width') ?? resolution?.width,
+        height: readNumber(variant, 'height') ?? resolution?.height
+      }]
+    }).sort(
+      (left, right) =>
+        (right.height ?? 0) - (left.height ?? 0) ||
+        (right.bitrate ?? 0) - (left.bitrate ?? 0)
+    )
+    const mediaUrl = readString(item, 'url')
+    if (variants.length === 0 && !mediaUrl) {
+      return []
+    }
+    return [{
+      id: readString(item, 'id') ?? `media-${index + 1}`,
+      kind: type === 'gif' ? 'animated_gif' : 'video',
+      width: readNumber(item, 'width'),
+      height: readNumber(item, 'height'),
+      durationSeconds: readNumber(item, 'duration'),
+      posterUrl: readString(item, 'thumbnail_url'),
+      variants,
+      hlsUrl: readString(
+        formats
+          .map((format) => asRecord(format))
+        .find((format) => readString(format, 'container') === 'm3u8') ?? null,
+        'url'
+      )
+    }]
+  })
+  if (media.length === 0) {
+    throw new TwitterInspectError('NO_VIDEO', '该推文不包含视频')
+  }
+
+  const author = asRecord(status.author)
+  return {
+    tweetId,
+    inputUrl,
+    text: readString(status, 'text') ?? '',
+    createdAt: readString(status, 'created_at'),
+    author: {
+      name: readString(author, 'name') ?? '未知作者',
+      screenName: readString(author, 'screen_name') ?? 'unknown',
+      avatarUrl: readString(author, 'avatar_url')
+    },
+    media,
+    warnings: []
+  }
 }
 
 /**

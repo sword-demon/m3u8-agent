@@ -160,6 +160,14 @@ export class TaskManager {
       }
       url = channelsShareUrl(id)
     }
+    if (
+      request.kind === 'tweet' &&
+      request.twitterResolver !== undefined &&
+      request.twitterResolver !== 'syndication' &&
+      request.twitterResolver !== 'fxtwitter'
+    ) {
+      throw new Error('无效的推文解析方式')
+    }
 
     const now = Date.now()
     const taskId = randomUUID()
@@ -459,7 +467,8 @@ export class TaskManager {
   ): Promise<void> {
     const tweet = await this.deps.inspectTweet({
       url: record.request.url,
-      networkMode: record.request.networkMode
+      networkMode: record.request.networkMode,
+      resolver: record.request.twitterResolver
     })
     if (this.isAborted(record, token)) {
       this.cleanupCancelledPreparation(record)

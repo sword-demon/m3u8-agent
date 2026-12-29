@@ -21,6 +21,7 @@ let segmentDelayMs = 0
 let tweetChunkDelayMs = 0
 let tweetIgnoreRange = false
 let tweetUserAgent = ''
+let fxTwitterRequests = 0
 const tweetRangeStarts = []
 const tweetId = '1900000000000000001'
 const tweetStatusUrl = `https://x.com/fixtureuser/status/${tweetId}`
@@ -211,7 +212,7 @@ const server = createServer(async (request, response) => {
     }
 
     if (requestUrl.pathname === '/finder-preview/api/feed/get_feed_info') {
-      if (request.headers.cookie) {
+      if (request.headers.cookie || request.headers.authorization) {
         response.writeHead(400).end()
         return
       }
@@ -290,6 +291,32 @@ const server = createServer(async (request, response) => {
       }
       response.writeHead(200, { 'Content-Type': 'application/json' })
       response.end(JSON.stringify(tweetFixtureJson(id, origin)))
+      return
+    }
+
+    if (requestUrl.pathname === '/2/status/1900000000000000001') {
+      fxTwitterRequests += 1
+      if (request.headers.cookie) {
+        response.writeHead(400).end('cookies are not allowed')
+        return
+      }
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({
+        code: 200,
+        status: {
+          text: 'FxTwitter fixture tweet',
+          created_at: '2026-01-02T03:04:05.000Z',
+          author: { name: 'Fx Fixture User', screen_name: 'fixtureuser', avatar_url: origin + '/avatar.jpg' },
+          media: { all: [{
+            id: 'fx-media-1', type: 'video', width: 1280, height: 720, duration: 4,
+            formats: [
+              { container: 'm3u8', url: origin + '/tweet.m3u8' },
+              { container: 'mp4', bitrate: 1500000, url: origin + '/vid/avc1/1280x720/tweet.mp4' },
+              { container: 'mp4', bitrate: 500000, url: origin + '/vid/avc1/640x360/tweet.mp4' }
+            ]
+          }] }
+        }
+      }))
       return
     }
 
@@ -560,7 +587,8 @@ const app = await electron.launch({
     ...process.env,
     ELECTRON_DISABLE_SECURITY_WARNINGS: '1',
     M3U8_AGENT_E2E: '1',
-    M3U8_AGENT_TWITTER_API_BASE: baseUrl
+    M3U8_AGENT_TWITTER_API_BASE: baseUrl,
+    M3U8_AGENT_FXTWITTER_API_BASE: baseUrl
   }
 })
 
@@ -833,6 +861,27 @@ try {
     .split(/\s+/)
   if (!tweetStreams.includes('video') || !tweetStreams.includes('audio')) {
     throw new Error(`unexpected tweet MP4 streams: ${tweetStreams.join(',')}`)
+  }
+
+  // --- 2b. FxTwitter 解析方式：第三方请求、映射与下载 ---
+  const twitterLinkInput = page.locator('input[placeholder*="m3u8"]')
+  await twitterLinkInput.fill(tweetStatusUrl)
+  const twitterResolver = page.locator('#twitter-resolver')
+  await twitterResolver.selectOption('fxtwitter')
+  await page.getByText('该服务可能记录请求', { exact: false }).waitFor()
+  const fxKnown = new Set((await listTasks()).map((task) => task.taskId))
+  await page.getByRole('button', { name: '解析链接' }).click()
+  const fxCreated = await waitForNewTask(tweetStatusUrl, fxKnown)
+  const fxDone = await waitForTaskDone(fxCreated.taskId, 60_000)
+  if (!fxDone.outputPath || (await stat(fxDone.outputPath)).size !== tweetSourceSize) {
+    throw new Error('FxTwitter task did not download the fixture MP4')
+  }
+  if (fxTwitterRequests !== 1) {
+    throw new Error(`unexpected FxTwitter request count: ${fxTwitterRequests}`)
+  }
+  await twitterResolver.selectOption('syndication')
+  if ((await page.getByText('该服务可能记录请求', { exact: false }).count()) !== 0) {
+    throw new Error('FxTwitter third-party warning remained after resolver reset')
   }
   await page.locator('[data-testid="task-play-local"]').click()
   await page.waitForFunction(
