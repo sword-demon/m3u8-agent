@@ -76,7 +76,7 @@ async function pasteFromClipboard(): Promise<void> {
           ref="inputRef"
           :value="props.modelValue"
           class="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/65"
-          placeholder="粘贴 m3u8、X/Twitter 或微信视频号分享链接"
+          placeholder="粘贴 m3u8、X/Twitter、微信视频号或抖音分享链接"
           spellcheck="false"
           autocomplete="off"
           @input="
@@ -160,6 +160,7 @@ async function pasteFromClipboard(): Promise<void> {
       <Badge variant="outline">TS / fMP4</Badge>
       <Badge variant="outline">多 Key</Badge>
       <Badge variant="outline">X 推文 MP4</Badge>
+      <Badge variant="outline">抖音 MP4</Badge>
       <span class="ml-auto hidden text-[10px] text-muted-foreground sm:inline">
         请求头与密钥仅保留在本次运行中
       </span>

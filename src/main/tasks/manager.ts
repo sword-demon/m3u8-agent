@@ -10,6 +10,7 @@ import type {
   StartDownloadRequest
 } from '@shared/types'
 import { CHANNELS_REFERER, CHANNELS_USER_AGENT, channelsShareUrl, parseChannelsShare } from '@shared/channels'
+import { DOUYIN_USER_AGENT, douyinVideoUrl, parseDouyinShare } from '@shared/douyin'
 import { DEFAULT_SETTINGS } from '@shared/settings'
 import {
   TWITTER_USER_AGENT,
@@ -31,6 +32,7 @@ import {
   type TaskStatus
 } from '@shared/tasks'
 import type { inspectChannels } from '../channels/api'
+import type { inspectDouyin } from '../douyin/api'
 import type { InspectionSession } from '../hls/session'
 import {
   createOutputPathClaims,
@@ -73,6 +75,7 @@ export interface TaskManagerDeps {
   inspectHls: (request: InspectRequest) => Promise<HlsInspection>
   inspectTweet: (request: InspectTweetRequest) => Promise<TwitterTweetResult>
   inspectChannels: typeof inspectChannels
+  inspectDouyin: typeof inspectDouyin
   registerSession: (session: InspectionSession) => void
   removeSession: (sessionId: string) => void
   getSettings: () => AppSettings
@@ -104,7 +107,8 @@ interface TaskRecord {
 const INSPECTING_MESSAGE: Record<TaskKind, string> = {
   hls: '正在解析 m3u8 清单',
   tweet: '正在解析推文',
-  channels: '正在解析视频号分享链接'
+  channels: '正在解析视频号分享链接',
+  douyin: '正在解析抖音分享链接'
 }
 
 function isTerminal(status: TaskStatus): boolean {
@@ -142,7 +146,7 @@ export class TaskManager {
   }
 
   submit(request: SubmitTaskRequest): TaskSnapshot {
-    if (request.kind !== 'hls' && request.kind !== 'tweet' && request.kind !== 'channels') {
+    if (request.kind !== 'hls' && request.kind !== 'tweet' && request.kind !== 'channels' && request.kind !== 'douyin') {
       throw new Error('任务类型无效')
     }
     let url = typeof request.url === 'string' ? request.url.trim() : ''
@@ -159,6 +163,13 @@ export class TaskManager {
         throw new Error('无效的视频号分享链接')
       }
       url = channelsShareUrl(id)
+    }
+    if (request.kind === 'douyin') {
+      const target = parseDouyinShare(url)
+      if (!target || target.kind === 'unsupported') {
+        throw new Error('仅支持抖音视频分享链接')
+      }
+      url = target.kind === 'video' ? douyinVideoUrl(target.awemeId) : target.shortUrl
     }
     if (
       request.kind === 'tweet' &&
@@ -279,7 +290,7 @@ export class TaskManager {
       this.handleHlsSnapshot(record, await record.hlsEngine.retry())
       return structuredClone(record.snapshot)
     }
-    if (record.directEngine && (record.everDownloaded || record.request.kind === 'channels')) {
+    if (record.directEngine && (record.everDownloaded || record.request.kind === 'channels' || record.request.kind === 'douyin')) {
       this.handleDirectSnapshot(record, await record.directEngine.retry())
       return structuredClone(record.snapshot)
     }
@@ -364,6 +375,8 @@ export class TaskManager {
         await this.processHls(record, token)
       } else if (record.request.kind === 'channels') {
         await this.processChannels(record, token)
+      } else if (record.request.kind === 'douyin') {
+        await this.processDouyin(record, token)
       } else {
         await this.processTweet(record, token)
       }
@@ -509,6 +522,23 @@ export class TaskManager {
       userAgent: CHANNELS_USER_AGENT,
       referer: CHANNELS_REFERER,
       redirect: channelsResolver === 'mtotech' ? 'error' : undefined,
+      verifyMp4: true,
+      refreshUrl: async (signal) => (await inspect(signal)).videoUrl
+    })
+  }
+
+  private async processDouyin(record: TaskRecord, token: AbortController): Promise<void> {
+    const networkMode = record.request.networkMode
+    const inspect = (signal: AbortSignal) => this.deps.inspectDouyin(record.request.url, networkMode, signal)
+    const { awemeId, videoUrl, title, author } = await inspect(token.signal)
+    if (this.isAborted(record, token)) {
+      this.cleanupCancelledPreparation(record)
+      return
+    }
+    const fileName = `抖音_${awemeId}.mp4`
+    await this.prepareDirectDownload(record, token, { kind: 'douyin', result: { title, author } }, fileName, {
+      variantUrl: videoUrl,
+      userAgent: DOUYIN_USER_AGENT,
       verifyMp4: true,
       refreshUrl: async (signal) => (await inspect(signal)).videoUrl
     })

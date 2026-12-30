@@ -32,6 +32,33 @@ const mtotechShare = 'https://weixin.qq.com/sph/mtotech_fixture'
 let mtotechRequests = 0
 let channelsMediaRequests = 0
 let serveInvalidChannelsMp4 = true
+const douyinAwemeId = '7717680352180866358'
+const douyinVideoLink = `https://www.douyin.com/video/${douyinAwemeId}`
+let douyinShareRequests = 0
+let douyinPlayRequests = 0
+let douyinFailPlay = true
+
+function douyinShareHtml() {
+  const payload = {
+    loaderData: {
+      'video_(id)/page': {
+        videoInfoRes: {
+          item_list: [
+            {
+              aweme_id: douyinAwemeId,
+              desc: '抖音本地样本',
+              author: { nickname: '抖音样本作者' },
+              images: null,
+              video: { play_addr: { uri: 'douyinfixture', url_list: [] } }
+            }
+          ],
+          filter_list: []
+        }
+      }
+    }
+  }
+  return `<html><body><script>window._ROUTER_DATA = ${JSON.stringify(payload)}</script></body></html>`
+}
 
 
 await writeFile(keyPath, KEY_BYTES)
@@ -238,6 +265,32 @@ const server = createServer(async (request, response) => {
         const headerOnly = Buffer.from('0000000c6674797069736f6d', 'hex')
         response.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': headerOnly.length })
         response.end(headerOnly)
+        return
+      }
+      await serveTweetMp4(request, response, join(fixtureDir, 'tweet.mp4'))
+      return
+    }
+
+    if (requestUrl.pathname === '/douyin-share.html') {
+      const userAgent = request.headers['user-agent'] || ''
+      if (request.headers.cookie || request.headers.authorization || !userAgent.includes('iPhone')) {
+        response.writeHead(400).end()
+        return
+      }
+      douyinShareRequests += 1
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      response.end(douyinShareHtml())
+      return
+    }
+
+    if (requestUrl.pathname === '/douyin-play.mp4') {
+      if (request.headers.cookie || request.headers.authorization) {
+        response.writeHead(403).end()
+        return
+      }
+      douyinPlayRequests += 1
+      if (douyinFailPlay) {
+        response.writeHead(503).end()
         return
       }
       await serveTweetMp4(request, response, join(fixtureDir, 'tweet.mp4'))
@@ -1441,6 +1494,73 @@ try {
     throw new Error('The next share did not default to third-party resolution')
   }
 
+  // --- 13. 抖音分享视频：分享页解析、原画直链、刷新重试与本地播放 ---
+  await app.evaluate(({ net }, fixtureBase) => {
+    const fetch = net.fetch.bind(net)
+    net.fetch = async (input, init) => {
+      const url = new URL(input)
+      const headers = new Headers(init.headers)
+      if (url.hostname === 'www.iesdouyin.com' && url.pathname === '/share/video/7717680352180866358/') {
+        if (
+          headers.has('cookie') ||
+          headers.has('authorization') ||
+          init.credentials !== 'omit' ||
+          init.cache !== 'no-store' ||
+          !(headers.get('user-agent') || '').includes('iPhone')
+        ) {
+          throw new Error('Douyin share page request included credentials, allowed caching or desktop UA')
+        }
+        return await fetch(fixtureBase + '/douyin-share.html', init)
+      }
+      if (url.hostname === 'www.douyin.com' && url.pathname === '/aweme/v1/play/') {
+        if (headers.has('cookie') || headers.has('authorization') || init.credentials !== 'omit' || init.cache !== 'no-store') {
+          throw new Error('Douyin play request included credentials or allowed caching')
+        }
+        if (url.searchParams.get('ratio') !== 'default' || url.searchParams.get('video_id') !== 'douyinfixture') {
+          throw new Error('Douyin play request did not use the original quality play URL')
+        }
+        return await fetch(fixtureBase + '/douyin-play.mp4' + url.search, init)
+      }
+      return fetch(input, init)
+    }
+  }, baseUrl)
+  const douyinTargetPath = join(downloadsDir, `抖音_${douyinAwemeId}.mp4`)
+  await page.locator('input[placeholder*="m3u8"]').fill(`复制打开抖音 ${douyinVideoLink}`)
+  await page.getByRole('button', { name: '解析链接' }).click()
+  const douyinTask = await waitForNewTask(douyinVideoLink, new Set())
+  const douyinFailed = await waitForTaskStatus(douyinTask.taskId, 'failed', 30_000)
+  if (douyinFailed.error?.includes('Douyin')) {
+    throw new Error(douyinFailed.error)
+  }
+  if (douyinShareRequests !== 1 || douyinPlayRequests < 1) {
+    throw new Error('Douyin task did not request the share page and play URL')
+  }
+  if (await fileExists(douyinTargetPath)) {
+    throw new Error('Douyin task saved a file after failed downloads')
+  }
+  douyinFailPlay = false
+  await page.locator('[data-testid="task-retry"]').click()
+  const douyinDone = await waitForTaskDone(douyinTask.taskId, 60_000)
+  await page.waitForSelector('text=抖音本地样本', { timeout: 10_000 })
+  await page.waitForSelector('text=抖音样本作者', { timeout: 10_000 })
+  const douyinDuration = probeDuration(douyinDone.outputPath)
+  if (
+    douyinDone.outputPath !== douyinTargetPath ||
+    douyinDuration < 3 ||
+    (await stat(douyinDone.outputPath)).size !== tweetSourceSize
+  ) {
+    throw new Error('Douyin output differs from the MP4 fixture')
+  }
+  if (douyinShareRequests !== 2) {
+    throw new Error('Douyin retry did not refresh the play URL through the share page')
+  }
+  await page.locator('[data-testid="task-play-local"]').click()
+  await page.waitForFunction(
+    () => document.querySelector('video')?.src.startsWith('m3u8-media://'),
+    null,
+    { timeout: 10_000 }
+  )
+
   await page.evaluate(async (settings) => {
     await window.api.updateSettings({
       theme: settings.theme,
@@ -1465,6 +1585,10 @@ try {
         tweetStreams,
         channelsDuration,
         mtotechDuration,
+        douyinPath: douyinDone.outputPath,
+        douyinDuration,
+        douyinShareRequests,
+        douyinPlayRequests,
         fmp4Path,
         fmp4Duration,
         concurrentTweetPath: concurrentTweetDone.outputPath,

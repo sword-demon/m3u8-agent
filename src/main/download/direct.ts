@@ -303,7 +303,7 @@ export class DirectDownloadJob {
       } catch (error) {
         signal.throwIfAborted()
         await rm(partPath, { force: true })
-        throw new Error(`视频号 MP4 校验失败：${toErrorMessage(error)}`)
+        throw new Error(`MP4 校验失败：${toErrorMessage(error)}`)
       }
       signal.throwIfAborted()
     }

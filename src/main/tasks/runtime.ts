@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises'
 import { app, BrowserWindow } from 'electron'
 import type { DownloadEvent } from '@shared/types'
 import { inspectChannels } from '../channels/api'
+import { inspectDouyin } from '../douyin/api'
 import { DirectDownloadJob, type DirectDownloadEvent } from '../download/direct'
 import { DownloadJob } from '../download/job'
 import { getFfmpegStatus } from '../download/ffmpeg'
@@ -21,6 +22,7 @@ export function createTaskManager(): TaskManager {
     inspectHls: (request) => createInspection(request),
     inspectTweet: (request) => inspectTweet(request),
     inspectChannels,
+    inspectDouyin,
     registerSession: (session) => setSession(session),
     removeSession: (sessionId) => deleteSession(sessionId),
     getSettings: () => getSettings(),

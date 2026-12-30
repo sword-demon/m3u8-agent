@@ -6,13 +6,15 @@ import type {
 } from './types'
 import type { TwitterTweetResult } from './twitter'
 import type { ChannelsResolver, ChannelsVideoDetails } from './channels'
+import type { DouyinVideoDetails } from './douyin'
 
-export type TaskKind = 'hls' | 'tweet' | 'channels'
+export type TaskKind = 'hls' | 'tweet' | 'channels' | 'douyin'
 
 export const TASK_KIND_LABELS: Record<TaskKind, string> = {
   hls: 'HLS',
   tweet: '推文',
-  channels: '视频号'
+  channels: '视频号',
+  douyin: '抖音'
 }
 
 export type TaskStatus =
@@ -70,6 +72,7 @@ export type TaskResult =
   | { kind: 'hls'; result: InspectResult }
   | { kind: 'tweet'; result: TwitterTweetResult }
   | { kind: 'channels'; result: ChannelsVideoDetails }
+  | { kind: 'douyin'; result: DouyinVideoDetails }
 
 export type TaskEvent =
   | { type: 'snapshot'; taskId: string; snapshot: TaskSnapshot }
