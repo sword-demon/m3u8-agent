@@ -1,3 +1,15 @@
+## 0.8.0 - 2026-12-30
+
+### Features
+- Download Douyin videos from `v.douyin.com` short links, `www.douyin.com/video/<id>` links, or share text. Parse the public share page's `window._ROUTER_DATA` for title, author, and the original-quality play address, then save an MP4 named `抖音_<awemeId>.mp4` for in-app playback.
+- Reuse the direct download pipeline with pause, resume, cancel, retry, ranged resume, play address refresh on retry, and MP4 verification.
+- Refer to TikTokDownloader for share-link extraction.
+- Download the macOS arm64 DMG from GitHub Release, verify its SHA-256, and test a real Douyin share link end to end.
+
+### Fixes
+- Report MP4 verification failures with a platform-neutral message instead of mentioning WeChat Channels only.
+- Parse Douyin short links from the followed response HTML because Electron leaves `Response.url` empty after redirects.
+
 ## 0.7.0 - 2026-12-29
 
 ### Features
