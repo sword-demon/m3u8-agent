@@ -2,7 +2,7 @@
 
 StreamQuay 是面向 macOS 和 Windows 的桌面视频下载工具，支持 HLS 检查与预览、MP4 导出，以及 X/Twitter 公开推文视频和微信视频号分享视频下载。基于 Electron、Vue 3 和 TypeScript。
 
-[StreamQuay v0.7.0](https://github.com/sword-demon/streamquay/releases/tag/v0.7.0)提供 macOS arm64 DMG、Windows x64 安装版、便携版和 ZIP。该版本的应用和安装包使用 `StreamQuay`。
+**StreamQuay v0.7.0 下载**：macOS arm64 [DMG](https://github.com/sword-demon/streamquay/releases/download/v0.7.0/M3U8-Agent-0.7.0-arm64.dmg) · Windows x64 [安装版](https://github.com/sword-demon/streamquay/releases/download/v0.7.0/M3U8-Agent-0.7.0-x64-setup.exe) · [便携版](https://github.com/sword-demon/streamquay/releases/download/v0.7.0/M3U8-Agent-0.7.0-x64-portable.exe) · [ZIP](https://github.com/sword-demon/streamquay/releases/download/v0.7.0/M3U8-Agent-0.7.0-x64.zip)。安装包内的客户端名称为 `StreamQuay`。
 
 ## 功能
 
