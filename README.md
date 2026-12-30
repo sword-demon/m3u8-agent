@@ -2,7 +2,7 @@
 
 StreamQuay 是面向 macOS 和 Windows 的桌面视频下载工具，支持 HLS 检查与预览、MP4 导出，以及 X/Twitter 公开推文视频、微信视频号分享视频和抖音分享视频下载。基于 Electron、Vue 3 和 TypeScript。
 
-**StreamQuay v0.7.0 downloads**: [StreamQuay macOS arm64 DMG](https://github.com/sword-demon/streamquay/releases/download/v0.7.0/M3U8-Agent-0.7.0-arm64.dmg) · [StreamQuay Windows x64 Installer](https://github.com/sword-demon/streamquay/releases/download/v0.7.0/M3U8-Agent-0.7.0-x64-setup.exe) · [StreamQuay Windows x64 Portable](https://github.com/sword-demon/streamquay/releases/download/v0.7.0/M3U8-Agent-0.7.0-x64-portable.exe) · [StreamQuay Windows x64 ZIP](https://github.com/sword-demon/streamquay/releases/download/v0.7.0/M3U8-Agent-0.7.0-x64.zip)。安装包内的客户端名称为 `StreamQuay`。
+**StreamQuay v0.8.0 downloads**: [StreamQuay macOS arm64 DMG](https://github.com/sword-demon/streamquay/releases/download/v0.8.0/StreamQuay-0.8.0-arm64.dmg) · [StreamQuay Windows x64 Installer](https://github.com/sword-demon/streamquay/releases/download/v0.8.0/StreamQuay-0.8.0-x64-setup.exe) · [StreamQuay Windows x64 Portable](https://github.com/sword-demon/streamquay/releases/download/v0.8.0/StreamQuay-0.8.0-x64-portable.exe) · [StreamQuay Windows x64 ZIP](https://github.com/sword-demon/streamquay/releases/download/v0.8.0/StreamQuay-0.8.0-x64.zip)。安装包内的客户端名称为 `StreamQuay`。
 
 ## 功能
 
@@ -81,6 +81,8 @@ HLS 部分只支持带 `EXT-X-ENDLIST` 的标准 HLS VOD，以及明文或 `METH
 链接识别思路参考 [TikTokDownloader](https://github.com/JoeanAmier/TikTokDownloader)。本实现不调用需要 `a_bogus` 签名的 detail 接口，而是由主进程使用移动端 User-Agent 请求公开分享页（短链先跟随 302 跳转），从页面内嵌的 `window._ROUTER_DATA` 读取作品标题、作者昵称和视频 `play_addr.uri`，再拼接 `https://www.douyin.com/aweme/v1/play/?video_id=<uri>&ratio=default` 原画质无水印播放地址。请求不携带 Cookie 或 Authorization，禁用 HTTP 缓存，并复用设置中的系统代理或直连模式。
 
 解析成功后自动下载到设置中的输出目录，默认文件名为 `抖音_<awemeId>.mp4`。保存前用内置 ffmpeg 校验视频能解码；下载失败重试会重新请求分享页刷新播放地址并从头下载。图集作品、用户主页等链接会给出明确提示。完成后可以在应用内播放。
+
+安装实测：从 GitHub Release 下载 v0.8.0 macOS arm64 DMG，核对 SHA-256 并通过镜像校验后安装。用真实抖音分享文字提交任务，解析出标题与作者，完整下载 76,038,735 字节的 MP4（H.264 1280×720 + AAC，504.9 秒），应用内播放正常推进，控制台无错误。
 
 合规边界：抖音的服务条款限制未经许可的抓取。本功能限定为用户主动粘贴的单条公开视频分享链接，不登录、不批量抓取、不绕过访问控制或 DRM。请自行确认内容版权与二次使用授权。
 
