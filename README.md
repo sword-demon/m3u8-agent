@@ -66,6 +66,8 @@ HLS 部分只支持带 `EXT-X-ENDLIST` 的标准 HLS VOD，以及明文或 `METH
 
 元宝 Cookie 只保存在当前进程内存中，只发送至腾讯元宝。视频号接口和媒体请求禁用会话 Cookie 与 HTTP 缓存。客户端优先下载 H.264，保存前用内置 ffmpeg 校验视频能解码。登录过期后可在「请求头」更新 Cookie，再对原任务点击「重试」。下载失败后的重试会重新解析签名地址，从头下载。图文和已失效的分享可能没有可下载视频。
 
+安装实测：从 GitHub Release 下载 v0.7.0 macOS arm64 DMG，核对 SHA-256 并通过镜像校验后安装。客户端默认选中「免元宝（第三方）」，解析请求未携带 Cookie。MP4 完整下载，大小为 1,450,465 字节；客户端从 0.00 秒播放到 10.483 秒结束，解码 303 帧，未出现播放错误。播放测试在静音状态下完成。
+
 元宝登录态解析流程参考 [sph-download](https://github.com/ythx-101/sph-download)。
 免元宝解析流程参考 [weixin-sph-resolver](https://github.com/hanqiusy/weixin-sph-resolver)。
 
