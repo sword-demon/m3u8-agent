@@ -143,11 +143,11 @@ Windows 产物（`electron-builder --win --x64`）为：
 
 Windows 包是在 macOS 上通过 electron-builder 的 NSIS bundle 交叉构建的（不需要 Wine），尚未在真实 Windows 机器上跑端到端测试；`h264_mf` 兼容转码也只做了静态产物校验。
 
-### 从 M3U8 Agent 升级
+### 从旧版升级到 StreamQuay
 
 StreamQuay 继续使用原应用 ID `com.m3u8agent.app`，并读取原用户数据目录中的 `settings.json`。主题、网络模式、并发数、下载目录和窗口尺寸会沿用旧版设置。
 
-- **macOS**：退出旧应用，把 `StreamQuay.app` 拖到「应用程序」。两个应用文件名不同，确认新版正常后可移走旧的 `M3U8 Agent.app`。用户数据保留在 `~/Library/Application Support/M3U8 Agent`。
+- **macOS**：退出旧应用，把 `StreamQuay.app` 拖到「应用程序」。两个应用文件名不同，确认新版正常后可移走旧版应用。用户数据保留在 `~/Library/Application Support/M3U8 Agent`。
 - **Windows**：运行新的 NSIS 安装包可沿用旧版安装记录。设置保留在 `%APPDATA%\M3U8 Agent`。
 
 ## 许可与免责
