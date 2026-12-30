@@ -38,7 +38,6 @@ jobs:
     name: macOS e2e
     runs-on: macos-15
     timeout-minutes: 20
-    continue-on-error: true
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
