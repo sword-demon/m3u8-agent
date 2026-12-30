@@ -74,7 +74,10 @@ export function parseDouyinSharePage(
   }
   const loaderData = isRecord(payload) && isRecord(payload.loaderData) ? payload.loaderData : null
   const page = loaderData?.['video_(id)/page']
-  const videoInfo = isRecord(page) && isRecord(page.videoInfoRes) ? page.videoInfoRes : null
+  if (!isRecord(page)) {
+    throw new Error('该抖音链接不是视频，请粘贴抖音视频分享链接')
+  }
+  const videoInfo = isRecord(page.videoInfoRes) ? page.videoInfoRes : null
   const itemList = videoInfo && Array.isArray(videoInfo.item_list) ? videoInfo.item_list : []
   const filterList = videoInfo && Array.isArray(videoInfo.filter_list) ? videoInfo.filter_list : []
   const item = itemList[0]
@@ -137,6 +140,17 @@ async function fetchHtml(
   return response
 }
 
+async function readHtml(response: Response, label: string, signal: AbortSignal): Promise<string> {
+  try {
+    return await response.text()
+  } catch (error) {
+    if (signal.aborted) {
+      throw error
+    }
+    throw new Error(isTimeoutError(error) ? `${label}请求超时` : `${label}读取失败`)
+  }
+}
+
 export async function inspectDouyin(
   shareUrl: string,
   networkMode: NetworkMode = 'system',
@@ -146,27 +160,20 @@ export async function inspectDouyin(
   if (!target || target.kind === 'unsupported') {
     throw new Error('无效的抖音分享链接')
   }
-  let awemeId: string
   if (target.kind === 'video') {
-    awemeId = target.awemeId
-  } else {
-    const response = await fetchHtml(target.shortUrl, '抖音短链接', networkMode, signal)
-    const resolved = parseDouyinShare(response.url)
-    await response.body?.cancel().catch(() => undefined)
-    if (!resolved || resolved.kind !== 'video') {
+    const page = await fetchHtml(douyinSharePageUrl(target.awemeId), '抖音分享页', networkMode, signal)
+    const html = await readHtml(page, '抖音分享页', signal)
+    return parseDouyinSharePage(html, target.awemeId)
+  }
+  // Electron 跟随重定向后的 Response.url 为空，直接解析短链最终返回的分享页 HTML。
+  const response = await fetchHtml(target.shortUrl, '抖音短链接', networkMode, signal)
+  const html = await readHtml(response, '抖音短链接', signal)
+  try {
+    return parseDouyinSharePage(html)
+  } catch (error) {
+    if (error instanceof Error && error.message === '无法解析抖音分享页数据') {
       throw new Error('该抖音链接不是视频，请粘贴抖音视频分享链接')
     }
-    awemeId = resolved.awemeId
+    throw error
   }
-  const page = await fetchHtml(douyinSharePageUrl(awemeId), '抖音分享页', networkMode, signal)
-  let html: string
-  try {
-    html = await page.text()
-  } catch (error) {
-    if (signal.aborted) {
-      throw error
-    }
-    throw new Error(isTimeoutError(error) ? '抖音分享页请求超时' : '抖音分享页读取失败')
-  }
-  return parseDouyinSharePage(html, awemeId)
 }

@@ -11,7 +11,7 @@ Status: ready-for-agent
 支持：
 
 - 抖音视频链接：`https://www.douyin.com/video/<awemeId>`、`https://douyin.com/video/<awemeId>`、`https://www.iesdouyin.com/share/video/<awemeId>/`（允许 query 与尾斜杠）。
-- 短链：`https://v.douyin.com/<code>/`，由主进程跟随 302 跳转到分享页后解析。
+- 短链：`https://v.douyin.com/<code>/`，由主进程跟随 302 跳转后直接解析最终返回的分享页 HTML（Electron `net.fetch` 的 `Response.url` 为空，不依赖最终 URL）。
 - 包含上述链接的分享文字。
 - 与视频号相同的单文件流式下载能力：进度/速度/字节、暂停/继续、取消、失败重试、Range 续传、磁盘不足暂停、完成后应用内播放。
 
@@ -27,7 +27,7 @@ Status: ready-for-agent
 - 分享页：`GET https://www.iesdouyin.com/share/video/<awemeId>/`，使用移动端 iPhone Safari UA；请求头只带 `Accept`、`Accept-Language`、`User-Agent`，不带 Cookie/Authorization，`redirect: 'follow'`，禁用 HTTP 缓存。
 - SSR 数据：HTML 内 `window._ROUTER_DATA = {...}` → `loaderData['video_(id)/page'].videoInfoRes.item_list[0]`，包含 `aweme_id`、`desc`、`author.nickname`、`video.play_addr.uri`、`video.width/height/duration`。
 - 播放地址：`https://www.douyin.com/aweme/v1/play/?video_id=<uri>&ratio=default`（原画质、无水印，302 到 CDN，实测 2560×1440 H.264/AAC 与 SSR 元数据一致）。`playwm` 带水印、`ratio=720p` 画质较低，不采用。
-- 短链：`v.douyin.com/<code>/` 移动 UA 302 到 `iesdouyin.com/share/video/<id>/...`；指向 `/share/user/...` 的短链拒绝。
+- 短链：`v.douyin.com/<code>/` 移动 UA 302 到 `iesdouyin.com/share/video/<id>/...`；指向用户主页等非视频页面的短链在 HTML 解析阶段识别并提示「该抖音链接不是视频」。
 - 不采用：`iesdouyin.com/web/api/v2/aweme/iteminfo/`（`status_code 11110`）、`douyin.com/aweme/v1/web/aweme/detail/`（需要签名且返回 `Blocked by ArgusSecurityPlugin`）。
 
 ## 架构
@@ -68,7 +68,7 @@ inspectDouyin(shareUrl, networkMode?, signal): Promise<DouyinInspection>
 
 - `任务类型无效`、`仅支持抖音视频分享链接`、`无效的抖音分享链接`
 - `该抖音链接不是视频，请粘贴抖音视频分享链接`
-- `抖音短链接请求超时` / `抖音短链接网络请求失败` / `抖音短链接请求失败（HTTP <status>）`
+- `抖音短链接请求超时` / `抖音短链接网络请求失败` / `抖音短链接请求失败（HTTP <status>）` / `抖音短链接读取失败`
 - `抖音分享页请求超时` / `抖音分享页网络请求失败` / `抖音分享页请求失败（HTTP <status>）` / `抖音分享页读取失败`
 - `无法解析抖音分享页数据`、`抖音视频不存在或已被删除`、`暂不支持抖音图集作品`、`抖音分享页作品信息无效`、`抖音分享页作品信息不匹配`、`未找到可下载的抖音视频地址`
 - 保存前校验文案统一为 `MP4 校验失败：…`

@@ -22,10 +22,8 @@ const videoUri = 'v0200fg10000dcdbapnog65qv2tql1vg'
 const shortUrl = 'https://v.douyin.com/TLZTzXm2Gas/'
 const sharePageUrl = `https://www.iesdouyin.com/share/video/${awemeId}/`
 
-function pageResponse(html: string, url: string, status = 200): Response {
-  const response = new Response(html, { status })
-  Object.defineProperty(response, 'url', { value: url })
-  return response
+function pageResponse(html: string, status = 200): Response {
+  return new Response(html, { status })
 }
 
 function shareItem(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -121,6 +119,9 @@ describe('抖音分享页解析', () => {
   it('分类型报告页面错误', () => {
     expect(() => parseDouyinSharePage('<html></html>')).toThrow('无法解析抖音分享页数据')
     expect(() => parseDouyinSharePage('<script>window._ROUTER_DATA = {broken}</script>')).toThrow('无法解析抖音分享页数据')
+    expect(() => parseDouyinSharePage(
+      '<script>window._ROUTER_DATA = {"loaderData":{"user_(id)/page":{}}}</script>'
+    )).toThrow('不是视频')
     expect(() => parseDouyinSharePage(shareHtml(null))).toThrow('抖音视频不存在或已被删除')
     expect(() => parseDouyinSharePage(shareHtml(shareItem({ images: [{ url: 'https://img.invalid/a.jpg' }] }))))
       .toThrow('暂不支持抖音图集作品')
@@ -133,7 +134,7 @@ describe('抖音分享页解析', () => {
 
 describe('抖音解析请求', () => {
   it('直接对分享页发起无 Cookie 的移动端请求', async () => {
-    fetchMock.mockResolvedValueOnce(pageResponse(shareHtml(), sharePageUrl))
+    fetchMock.mockResolvedValueOnce(pageResponse(shareHtml()))
 
     await expect(inspectDouyin(`https://www.douyin.com/video/${awemeId}?from=share`, 'direct', signal))
       .resolves.toEqual({
@@ -156,17 +157,15 @@ describe('抖音解析请求', () => {
     expect(mode).toBe('direct')
   })
 
-  it('先跟随短链跳转，再请求解析后的分享页', async () => {
-    fetchMock
-      .mockResolvedValueOnce(pageResponse('', `${sharePageUrl}?from=short`))
-      .mockResolvedValueOnce(pageResponse(shareHtml(), sharePageUrl))
+  it('短链只请求一次，直接解析跳转后的分享页 HTML', async () => {
+    fetchMock.mockResolvedValueOnce(pageResponse(shareHtml()))
 
     await expect(inspectDouyin(shortUrl, 'system', signal)).resolves.toMatchObject({ awemeId })
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([shortUrl, sharePageUrl])
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([shortUrl])
   })
 
   it('拒绝指向用户页面的短链', async () => {
-    fetchMock.mockResolvedValueOnce(pageResponse('', 'https://www.iesdouyin.com/share/user/MS4wLjABAAAA'))
+    fetchMock.mockResolvedValueOnce(pageResponse('<html><body>profile</body></html>'))
 
     await expect(inspectDouyin(shortUrl, 'system', signal)).rejects.toThrow('不是视频')
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -177,7 +176,7 @@ describe('抖音解析请求', () => {
       .rejects.toThrow('无效的抖音分享链接')
     expect(fetchMock).not.toHaveBeenCalled()
 
-    fetchMock.mockResolvedValueOnce(pageResponse('', sharePageUrl, 404))
+    fetchMock.mockResolvedValueOnce(pageResponse('', 404))
     await expect(inspectDouyin(`https://www.douyin.com/video/${awemeId}`, 'system', signal))
       .rejects.toThrow('抖音分享页请求失败（HTTP 404）')
 
@@ -192,9 +191,18 @@ describe('抖音解析请求', () => {
       }),
       { status: 200 }
     )
-    Object.defineProperty(broken, 'url', { value: sharePageUrl })
     fetchMock.mockResolvedValueOnce(broken)
     await expect(inspectDouyin(`https://www.douyin.com/video/${awemeId}`, 'system', signal))
       .rejects.toThrow('抖音分享页请求超时')
+
+    fetchMock.mockResolvedValueOnce(new Response(
+      new ReadableStream({
+        pull(controller) {
+          controller.error(Object.assign(new Error('timeout'), { name: 'TimeoutError' }))
+        }
+      }),
+      { status: 200 }
+    ))
+    await expect(inspectDouyin(shortUrl, 'system', signal)).rejects.toThrow('抖音短链接请求超时')
   })
 })
