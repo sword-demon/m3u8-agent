@@ -35,11 +35,11 @@ HLS 部分只支持带 `EXT-X-ENDLIST` 的标准 HLS VOD，以及明文或 `METH
 - I-frame-only playlist、低延迟 HLS
 - 后台下载（应用退出会取消所有进行中的任务）、跨重启续传、自动更新
 
-仅用于你有权访问的内容。项目不提供 DRM 绕过能力。推文下载同样只处理用户主动粘贴的单条公开推文，不登录、不伪造 Cookie、不内置第三方解析服务。
+仅用于你有权访问的内容。项目不提供 DRM 绕过能力。推文下载同样只处理用户主动粘贴的单条公开推文，不登录、不伪造 Cookie。
 
 ## X / Twitter 推文视频
 
-推文链接由主进程请求 `https://cdn.syndication.twimg.com/tweet-result?id=<id>&lang=en&token=<token>`。该接口无需登录，也不需要 Cookie/Referer；`token` 只要求非空（实测空值返回 `200 {}`），因此用社区公式由推文 ID 推导并在代码中注明这一点。接口的 CORS 只允许 `platform.twitter.com`，所以请求必须走主进程网络桥，复用设置中的系统代理/直连。
+默认由主进程请求 `https://cdn.syndication.twimg.com/tweet-result?id=<id>&lang=en&token=<token>`。该接口无需登录，也不需要 Cookie/Referer；`token` 只要求非空，因此用社区公式由推文 ID 推导。界面也提供可选的 **FxTwitter（第三方）** 解析方式，调用 `https://api.fxtwitter.com/2/status/<id>`。选择该方式会将从链接提取的推文 ID 发送给 FxTwitter，该服务可能记录请求。两种方式都复用设置中的系统代理/直连，且请求不携带 Cookie。
 
 实现要点：
 

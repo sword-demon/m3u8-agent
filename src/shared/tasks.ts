@@ -82,4 +82,5 @@ export interface SubmitTaskRequest {
   headers?: HeaderInput
   networkMode?: NetworkMode
   channelsResolver?: ChannelsResolver
+  twitterResolver?: import('./twitter').TwitterResolver
 }

@@ -8,6 +8,7 @@ import {
 } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { parseChannelsShare, type ChannelsResolver } from '@shared/channels'
+import { isTwitterStatusUrl, type TwitterResolver } from '@shared/twitter'
 import { pushToast } from '@/composables/useToast'
 import Badge from './ui/Badge.vue'
 import Button from './ui/Button.vue'
@@ -20,16 +21,21 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event: 'update:modelValue', value: string): void
-  (event: 'inspect', resolver: ChannelsResolver): void
+  (event: 'inspect', resolver: ChannelsResolver | TwitterResolver): void
   (event: 'open-headers'): void
 }>()
 
 const inputRef = ref<HTMLInputElement | null>(null)
-const resolver = ref<ChannelsResolver>('yuanbao')
+const resolver = ref<ChannelsResolver | TwitterResolver>('yuanbao')
 const isChannelsShare = computed(() => Boolean(parseChannelsShare(props.modelValue)))
+const isTwitterLink = computed(() => isTwitterStatusUrl(props.modelValue))
+const isThirdPartyTwitter = computed(() => resolver.value === 'fxtwitter')
 
 watch(() => props.modelValue, () => {
   resolver.value = 'yuanbao'
+  if (isTwitterStatusUrl(props.modelValue)) {
+    resolver.value = 'syndication'
+  }
 })
 
 async function pasteFromClipboard(): Promise<void> {
@@ -125,6 +131,23 @@ async function pasteFromClipboard(): Promise<void> {
       </select>
       <p v-if="resolver === 'mtotech'" id="channels-resolver-help" class="text-muted-foreground">
         提交或重试时会将分享链接发送给 v.mtotech.com。该服务可能记录链接。
+      </p>
+    </div>
+
+    <div v-if="isTwitterLink" class="mt-3 flex flex-wrap items-center gap-2 px-1 text-xs">
+      <label for="twitter-resolver" class="font-medium">推文解析方式</label>
+      <select
+        id="twitter-resolver"
+        v-model="resolver"
+        :disabled="loading"
+        :aria-describedby="isThirdPartyTwitter ? 'twitter-resolver-help' : undefined"
+        class="h-8 rounded-lg border border-input bg-background px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      >
+        <option value="syndication">X 官方接口</option>
+        <option value="fxtwitter">FxTwitter（第三方）</option>
+      </select>
+      <p v-if="isThirdPartyTwitter" id="twitter-resolver-help" class="text-muted-foreground">
+        提交或重试时会将推文 ID 发送给 api.fxtwitter.com。该服务可能记录请求。
       </p>
     </div>
 

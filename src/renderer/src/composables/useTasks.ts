@@ -2,6 +2,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { DownloadSegmentState, HeaderInput, NetworkMode } from '@shared/types'
 import { parseChannelsShare, type ChannelsResolver } from '@shared/channels'
 import { isTwitterStatusUrl } from '@shared/twitter'
+import type { TwitterResolver } from '@shared/twitter'
 import type {
   SubmitTaskRequest,
   TaskEvent,
@@ -120,7 +121,7 @@ export function useTasks() {
     url: string,
     headers: HeaderInput,
     networkMode: NetworkMode,
-    channelsResolver?: ChannelsResolver
+    resolver?: ChannelsResolver | TwitterResolver
   ): Promise<TaskSnapshot | null> {
     const value = url.trim()
     if (!value) {
@@ -132,7 +133,9 @@ export function useTasks() {
     if (kind === 'hls') {
       request.headers = { ...headers }
     } else if (kind === 'channels') {
-      request.channelsResolver = channelsResolver
+      request.channelsResolver = resolver as ChannelsResolver | undefined
+    } else {
+      request.twitterResolver = resolver as TwitterResolver | undefined
     }
     try {
       const snapshot = await window.api.submitTask(request)

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   TwitterInspectError,
   isTwitterStatusUrl,
+  mapFxTweetResult,
   mapTweetResult,
   parseTweetStatusUrl,
   syndicationToken,
@@ -319,6 +320,50 @@ describe('mapTweetResult', () => {
     expect(result.author.screenName).toBe('unknown')
     expect(result.text).toBe('')
     expect(result.createdAt).toBeUndefined()
+  })
+})
+
+describe('mapFxTweetResult', () => {
+  it('maps FxTwitter videos, sorts MP4 variants, and preserves GIF entries', () => {
+    const result = mapFxTweetResult({
+      code: 200,
+      status: {
+        text: 'FxTwitter fixture',
+        created_at: '2026-12-30T00:00:00Z',
+        author: { name: 'Fx Fixture', screen_name: 'fxfixture', avatar_url: 'https://pbs.twimg.com/avatar.jpg' },
+        media: { all: [
+          {
+            id: 'video-1', type: 'video', width: 720, height: 1280, duration: 4,
+            thumbnail_url: 'https://pbs.twimg.com/poster.jpg',
+            formats: [
+              { container: 'm3u8', url: 'https://video.twimg.com/video.m3u8' },
+              { container: 'mp4', bitrate: 100, url: 'https://video.twimg.com/640x360/low.mp4' },
+              { container: 'mp4', bitrate: 200, url: 'https://video.twimg.com/720x1280/high.mp4' }
+            ]
+          },
+          {
+            id: 'gif-1', type: 'gif', width: 320, height: 240, duration: 2,
+            url: 'https://video.twimg.com/gif.mp4', formats: []
+          },
+          { id: 'photo-1', type: 'photo', url: 'https://pbs.twimg.com/photo.jpg' }
+        ] }
+      }
+    }, STATUS_URL)
+
+    expect(result.author.screenName).toBe('fxfixture')
+    expect(result.media).toHaveLength(2)
+    expect(result.media[0]).toMatchObject({
+      id: 'video-1', kind: 'video', width: 720, height: 1280,
+      hlsUrl: 'https://video.twimg.com/video.m3u8'
+    })
+    expect(result.media[0].variants.map((variant) => variant.height)).toEqual([1280, 360])
+    expect(result.media[1]).toMatchObject({ kind: 'animated_gif', variants: [] })
+  })
+
+  it('maps unavailable and empty FxTwitter responses to stable errors', () => {
+    expect(errorCode(() => mapFxTweetResult({ code: 404 }, STATUS_URL))).toBe('NOT_FOUND')
+    expect(errorCode(() => mapFxTweetResult({ code: 403 }, STATUS_URL))).toBe('UNAVAILABLE')
+    expect(errorCode(() => mapFxTweetResult({ code: 200, status: {} }, STATUS_URL))).toBe('NO_VIDEO')
   })
 })
 

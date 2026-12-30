@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import type { ChannelsResolver } from '@shared/channels'
+import type { TwitterResolver } from '@shared/twitter'
 import type { AppSettings, FfmpegStatus, HeaderInput } from '@shared/types'
 import { DEFAULT_SETTINGS } from '@shared/settings'
 import type { TaskSnapshot } from '@shared/tasks'
@@ -101,7 +102,7 @@ onBeforeUnmount(() => {
   systemThemeQuery = null
 })
 
-async function submitUrl(resolver: ChannelsResolver): Promise<void> {
+async function submitUrl(resolver: ChannelsResolver | TwitterResolver): Promise<void> {
   const value = url.value.trim()
   if (!value) {
     pushToast('请输入链接', { variant: 'destructive' })
