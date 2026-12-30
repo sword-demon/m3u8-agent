@@ -1358,7 +1358,14 @@ try {
       return fetch(input, init)
     }
   }, baseUrl)
-  await submitUrlViaUi(`微信视频号分享 ${channelsShare}`)
+  const channelsInput = page.locator('input[placeholder*=\"m3u8\"]')
+  await channelsInput.fill(`微信视频号分享 ${channelsShare}`)
+  const defaultChannelsResolver = page.getByLabel('视频号解析方式')
+  if (await defaultChannelsResolver.inputValue() !== 'mtotech') {
+    throw new Error('Video Channels did not default to the third-party resolver')
+  }
+  await defaultChannelsResolver.selectOption('yuanbao')
+  await page.getByRole('button', { name: '解析链接' }).click()
   const channelsTask = await waitForNewTask(channelsShare, new Set())
   const needsLogin = await waitForTaskStatus(channelsTask.taskId, 'failed', 10_000)
   if (!needsLogin.error?.includes('元宝 Cookie')) {
@@ -1414,6 +1421,9 @@ try {
   const linkInput = page.locator('input[placeholder*="微信视频号"]')
   const resolverSelect = page.getByLabel('视频号解析方式')
   await linkInput.fill(`免元宝测试 ${mtotechShare}?tracking=fixture`)
+  if (await resolverSelect.inputValue() !== 'mtotech') {
+    throw new Error('Video Channels did not default to the third-party resolver')
+  }
   await resolverSelect.selectOption('mtotech')
   await page.getByText(/该服务可能记录链接/).waitFor()
   await page.getByRole('button', { name: '解析链接' }).click()
@@ -1427,8 +1437,8 @@ try {
     throw new Error('Third-party resolver did not produce the expected MP4')
   }
   await linkInput.fill(channelsShare)
-  if (await resolverSelect.inputValue() !== 'yuanbao') {
-    throw new Error('The next share inherited third-party resolution')
+  if (await resolverSelect.inputValue() !== 'mtotech') {
+    throw new Error('The next share did not default to third-party resolution')
   }
 
   await page.evaluate(async (settings) => {

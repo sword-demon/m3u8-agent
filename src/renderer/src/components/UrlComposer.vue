@@ -32,11 +32,14 @@ const isTwitterLink = computed(() => isTwitterStatusUrl(props.modelValue))
 const isThirdPartyTwitter = computed(() => resolver.value === 'fxtwitter')
 
 watch(() => props.modelValue, () => {
-  resolver.value = 'yuanbao'
   if (isTwitterStatusUrl(props.modelValue)) {
     resolver.value = 'syndication'
+  } else if (parseChannelsShare(props.modelValue)) {
+    resolver.value = 'mtotech'
+  } else {
+    resolver.value = 'yuanbao'
   }
-})
+}, { immediate: true })
 
 async function pasteFromClipboard(): Promise<void> {
   try {
