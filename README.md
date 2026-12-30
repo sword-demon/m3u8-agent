@@ -1,6 +1,6 @@
 # StreamQuay
 
-StreamQuay 是面向 macOS 和 Windows 的桌面视频下载工具，支持 HLS 检查与预览、MP4 导出，以及 X/Twitter 公开推文视频和微信视频号分享视频下载。基于 Electron、Vue 3 和 TypeScript。
+StreamQuay 是面向 macOS 和 Windows 的桌面视频下载工具，支持 HLS 检查与预览、MP4 导出，以及 X/Twitter 公开推文视频、微信视频号分享视频和抖音分享视频下载。基于 Electron、Vue 3 和 TypeScript。
 
 **StreamQuay v0.7.0 downloads**: [StreamQuay macOS arm64 DMG](https://github.com/sword-demon/streamquay/releases/download/v0.7.0/M3U8-Agent-0.7.0-arm64.dmg) · [StreamQuay Windows x64 Installer](https://github.com/sword-demon/streamquay/releases/download/v0.7.0/M3U8-Agent-0.7.0-x64-setup.exe) · [StreamQuay Windows x64 Portable](https://github.com/sword-demon/streamquay/releases/download/v0.7.0/M3U8-Agent-0.7.0-x64-portable.exe) · [StreamQuay Windows x64 ZIP](https://github.com/sword-demon/streamquay/releases/download/v0.7.0/M3U8-Agent-0.7.0-x64.zip)。安装包内的客户端名称为 `StreamQuay`。
 
@@ -16,18 +16,21 @@ StreamQuay 是面向 macOS 和 Windows 的桌面视频下载工具，支持 HLS 
 - 任务列表 + 详情视图：解析完成后自动开始下载；可切换任务查看解析摘要、切片进度、预览与本地播放，按任务暂停/继续/取消/重试/移除。
 - 粘贴 X/Twitter 推文链接（`x.com`、`twitter.com`、`/i/status`、`mobile.*` 等），解析单条公开推文中的 1..N 个视频或 GIF，并按分辨率选择 progressive MP4 变体。
 - 推文视频单文件流式下载，支持 Range 断点续传、暂停/继续、取消、失败重试与磁盘不足暂停；完成后可在应用内播放或打开文件。
+- 粘贴抖音视频链接（`www.douyin.com/video/…`、`www.iesdouyin.com/share/video/…`、`v.douyin.com/…` 短链或包含链接的分享文字），解析公开分享页获取作品标题、作者与原画质无水印播放地址，复用单文件流式下载。
+- 抖音视频默认保存为 `抖音_<awemeId>.mp4`，支持暂停/继续、取消、失败重试与下载后应用内播放。
 - 本地 ffmpeg 导出 MP4：默认快速封装（`-c copy`），另提供兼容转码（macOS 用 VideoToolbox，Windows 用 Media Foundation `h264_mf`，均为 H.264 + AAC）。
 - 下载完成后可在应用内播放本地 MP4（`m3u8-media://`），或打开文件、在系统文件管理器中显示。
 - 独立音轨只提供当前 Variant 的 `AUDIO` group 中带 URL 的选项。界面和下载使用同一套选择规则。
 
 ## 边界
 
-HLS 部分只支持带 `EXT-X-ENDLIST` 的标准 HLS VOD，以及明文或 `METHOD=AES-128`（`KEYFORMAT=identity`）的切片；推文部分只处理公开、未登录可见的单条推文里的 `video` 与 `animated_gif` 媒体。
+HLS 部分只支持带 `EXT-X-ENDLIST` 的标准 HLS VOD，以及明文或 `METHOD=AES-128`（`KEYFORMAT=identity`）的切片；推文部分只处理公开、未登录可见的单条推文里的 `video` 与 `animated_gif` 媒体；抖音部分只处理公开、无需登录的单条视频分享链接。
 
 明确不支持：
 
 - 需要登录或受保护的账号、年龄限制与已删除的推文
 - 推文图片/图文（只提示「该推文不包含视频」）
+- 抖音图集作品、用户主页、直播与合集链接（只处理单条公开视频）
 - X 账号时间线、搜索、批量抓取、定时任务与下载历史
 - 直播和持续 EVENT 下载
 - `SAMPLE-AES`、Widevine、FairPlay 等 DRM
@@ -71,6 +74,16 @@ HLS 部分只支持带 `EXT-X-ENDLIST` 的标准 HLS VOD，以及明文或 `METH
 元宝登录态解析流程参考 [sph-download](https://github.com/ythx-101/sph-download)。
 免元宝解析流程参考 [weixin-sph-resolver](https://github.com/hanqiusy/weixin-sph-resolver)。
 
+## 抖音分享视频
+
+粘贴 `https://www.douyin.com/video/…`、`https://www.iesdouyin.com/share/video/…`、`https://v.douyin.com/…` 短链，或包含这些链接的分享文字，点击「解析链接」。
+
+链接识别思路参考 [TikTokDownloader](https://github.com/JoeanAmier/TikTokDownloader)。本实现不调用需要 `a_bogus` 签名的 detail 接口，而是由主进程使用移动端 User-Agent 请求公开分享页（短链先跟随 302 跳转），从页面内嵌的 `window._ROUTER_DATA` 读取作品标题、作者昵称和视频 `play_addr.uri`，再拼接 `https://www.douyin.com/aweme/v1/play/?video_id=<uri>&ratio=default` 原画质无水印播放地址。请求不携带 Cookie 或 Authorization，禁用 HTTP 缓存，并复用设置中的系统代理或直连模式。
+
+解析成功后自动下载到设置中的输出目录，默认文件名为 `抖音_<awemeId>.mp4`。保存前用内置 ffmpeg 校验视频能解码；下载失败重试会重新请求分享页刷新播放地址并从头下载。图集作品、用户主页等链接会给出明确提示。完成后可以在应用内播放。
+
+合规边界：抖音的服务条款限制未经许可的抓取。本功能限定为用户主动粘贴的单条公开视频分享链接，不登录、不批量抓取、不绕过访问控制或 DRM。请自行确认内容版权与二次使用授权。
+
 ## 开发
 
 要求 Node.js 与 pnpm。应用运行时使用仓库内 LGPL ffmpeg；端到端测试另需系统 `ffmpeg`/`ffprobe` 来生成 fixture 和校验输出。
@@ -92,9 +105,9 @@ pnpm package:mac
 pnpm package:win
 ```
 
-`pnpm test` 覆盖清单解析、文件名、HTTP 错误、磁盘空间错误、多会话存储、任务状态归约、TaskManager 编排，以及推文链接解析、syndication 响应映射、变体排序与 token/文件名的稳定性。`pnpm test:e2e` 会先构建，再生成一段本地 AES-128 HLS fixture 与一个带音轨的 MP4，启动 Electron，覆盖任务窗口的解析、请求头、密钥展示、预览、自动下载、remux、fMP4、手动密钥覆盖后重试、暂停/继续、取消、本地播放、主题和窗口布局；并额外覆盖推文解析、变体选择、推文 MP4 下载与 ffprobe 校验、Range 续传、取消、错误映射、HLS 与推文并发任务以及移除已结束任务。
+`pnpm test` 覆盖清单解析、文件名、HTTP 错误、磁盘空间错误、多会话存储、任务状态归约、TaskManager 编排，以及推文链接解析、syndication 响应映射、变体排序与 token/文件名的稳定性，和抖音链接识别、分享页 `_ROUTER_DATA` 解析与错误分类。`pnpm test:e2e` 会先构建，再生成一段本地 AES-128 HLS fixture 与一个带音轨的 MP4，启动 Electron，覆盖任务窗口的解析、请求头、密钥展示、预览、自动下载、remux、fMP4、手动密钥覆盖后重试、暂停/继续、取消、本地播放、主题和窗口布局；并额外覆盖推文解析、变体选择、推文 MP4 下载与 ffprobe 校验、Range 续传、取消、错误映射、HLS 与推文并发任务以及移除已结束任务。
 
-视频号回归覆盖手动登录态、签名请求禁用缓存、拒绝没有视频轨的 MP4、暂停期间中断地址刷新，以及取消后才释放目标路径。
+视频号回归覆盖手动登录态、签名请求禁用缓存、拒绝没有视频轨的 MP4、暂停期间中断地址刷新，以及取消后才释放目标路径。抖音回归覆盖分享页与播放地址请求不携带 Cookie/Authorization、禁用缓存、原画直链下载与 ffprobe 校验、失败后刷新播放地址。
 
 可用打包产物复跑同一套测试：
 
@@ -111,6 +124,7 @@ E2E_EXECUTABLE='release/mac-arm64/StreamQuay.app/Contents/MacOS/StreamQuay' \
 - `src/main/download/`：HLS 导出和单文件 Range 下载。
 - `src/main/twitter/`：推文 syndication 接口解析。
 - `src/main/channels/`：通过元宝或用户选用的第三方服务解析视频号分享链接。
+- `src/main/douyin/`：解析抖音公开分享页，返回原画质无水印播放地址。
 - `src/main/tasks/`：多任务编排（TaskManager）与任务规划（默认下载源、输出路径预约、引擎快照映射）。
 - `src/preload/`：受限 IPC 桥，不向 renderer 暴露 Node。
 - `src/renderer/`：Vue 3 + hls.js 客户端与 shadcn-vue 风格组件。

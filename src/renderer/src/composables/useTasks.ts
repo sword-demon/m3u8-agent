@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { DownloadSegmentState, HeaderInput, NetworkMode } from '@shared/types'
 import { parseChannelsShare, type ChannelsResolver } from '@shared/channels'
+import { isDouyinLink } from '@shared/douyin'
 import { isTwitterStatusUrl } from '@shared/twitter'
 import type { TwitterResolver } from '@shared/twitter'
 import type {
@@ -128,13 +129,17 @@ export function useTasks() {
       pushToast('请输入链接', { variant: 'destructive' })
       return null
     }
-    const kind = isTwitterStatusUrl(value) ? 'tweet' : parseChannelsShare(value) ? 'channels' : 'hls'
+    const kind = isTwitterStatusUrl(value)
+      ? 'tweet'
+      : parseChannelsShare(value)
+        ? 'channels'
+        : isDouyinLink(value) ? 'douyin' : 'hls'
     const request: SubmitTaskRequest = { kind, url: value, networkMode }
     if (kind === 'hls') {
       request.headers = { ...headers }
     } else if (kind === 'channels') {
       request.channelsResolver = resolver as ChannelsResolver | undefined
-    } else {
+    } else if (kind === 'tweet') {
       request.twitterResolver = resolver as TwitterResolver | undefined
     }
     try {
@@ -147,7 +152,11 @@ export function useTasks() {
       notifyTerminal(snapshot)
       return snapshot
     } catch (error) {
-      pushToast(kind === 'tweet' ? '无法创建推文任务' : '无法创建下载任务', {
+      pushToast(
+        kind === 'tweet'
+          ? '无法创建推文任务'
+          : kind === 'douyin' ? '无法创建抖音任务' : '无法创建下载任务',
+        {
         description: cleanError(error),
         variant: 'destructive'
       })

@@ -148,7 +148,7 @@ async function playLocal(): Promise<void> {
       @open-hls="emit('open-hls', $event)"
     />
 
-    <div v-else-if="result?.kind === 'channels'" class="mt-3 space-y-2 rounded-2xl border border-border/70 bg-card/80 p-4">
+    <div v-else-if="result?.kind === 'channels' || result?.kind === 'douyin'" class="mt-3 space-y-2 rounded-2xl border border-border/70 bg-card/80 p-4">
       <p v-if="result.result.title" class="whitespace-pre-wrap break-words text-sm font-medium">{{ result.result.title }}</p>
       <p v-if="result.result.author" class="text-xs text-muted-foreground">{{ result.result.author }}</p>
       <video

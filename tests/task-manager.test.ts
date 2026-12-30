@@ -332,6 +332,7 @@ interface HarnessOptions {
   hls?: (request: InspectRequest) => Promise<HlsInspection>
   tweet?: (request: InspectTweetRequest) => Promise<TwitterTweetResult>
   channels?: TaskManagerDeps['inspectChannels']
+  douyin?: TaskManagerDeps['inspectDouyin']
   ffmpeg?: boolean
   settings?: Partial<AppSettings>
 }
@@ -370,6 +371,7 @@ function createHarness(options: HarnessOptions = {}) {
       sessions.push(session)
     },
     inspectChannels: options.channels ?? (() => Promise.reject(new Error('缺少测试数据'))),
+    inspectDouyin: options.douyin ?? (() => Promise.reject(new Error('缺少测试数据'))),
     removeSession: (sessionId) => {
       removedSessions.push(sessionId)
     },
@@ -453,6 +455,60 @@ describe('TaskManager', () => {
     for (const call of channels.mock.calls) {
       expect(call).toEqual(['test_id', undefined, expect.any(AbortSignal), 'mtotech'])
     }
+  })
+  it('creates a Douyin download from a share link and keeps the play URL in the main process', async () => {
+    const awemeId = '7717680352180866358'
+    const videoUrl = `https://www.douyin.com/aweme/v1/play/?video_id=fixture&ratio=default`
+    const douyin = vi.fn().mockResolvedValue({ awemeId, videoUrl, title: '测试视频', author: '测试作者' })
+    const h = createHarness({ douyin })
+    const task = h.manager.submit({ kind: 'douyin', url: `分享：https://www.douyin.com/video/${awemeId}?foo=bar` })
+    await flush()
+
+    expect(task.sourceUrl).toBe(`https://www.douyin.com/video/${awemeId}`)
+    expect(douyin).toHaveBeenCalledWith(`https://www.douyin.com/video/${awemeId}`, undefined, expect.any(AbortSignal))
+    expect(h.directEngines[0].request).toMatchObject({
+      variantUrl: videoUrl,
+      outputPath: `/downloads/抖音_${awemeId}.mp4`,
+      userAgent: expect.stringContaining('iPhone'),
+      verifyMp4: true
+    })
+    expect(h.directEngines[0].request.referer).toBeUndefined()
+    expect(h.hlsRequests).toHaveLength(0)
+    expect(h.tweetRequests).toHaveLength(0)
+    expect(h.manager.getResult(task.taskId)).toEqual({
+      kind: 'douyin',
+      result: { title: '测试视频', author: '测试作者' }
+    })
+  })
+
+  it('keeps Douyin short links, refreshes the play URL and retries through the direct engine', async () => {
+    const awemeId = '7717680352180866358'
+    const oldUrl = 'https://www.douyin.com/aweme/v1/play/?video_id=old&ratio=default'
+    const newUrl = 'https://www.douyin.com/aweme/v1/play/?video_id=new&ratio=default'
+    const douyin = vi.fn()
+      .mockResolvedValueOnce({ awemeId, videoUrl: oldUrl, title: '', author: '' })
+      .mockResolvedValueOnce({ awemeId, videoUrl: newUrl, title: '', author: '' })
+    const h = createHarness({ douyin })
+    const task = h.manager.submit({ kind: 'douyin', url: '复制打开抖音 https://v.douyin.com/TLZTzXm2Gas/ 看看' })
+    await flush()
+
+    expect(task.sourceUrl).toBe('https://v.douyin.com/TLZTzXm2Gas/')
+    const download = h.directEngines[0].request
+    await expect(download.refreshUrl?.(new AbortController().signal)).resolves.toBe(newUrl)
+    expect(douyin).toHaveBeenCalledTimes(2)
+    expect(douyin).toHaveBeenLastCalledWith('https://v.douyin.com/TLZTzXm2Gas/', undefined, expect.any(AbortSignal))
+
+    h.directEngines[0].emitSnapshot({ status: 'failed', message: '下载失败', error: '网络错误' })
+    const retried = await h.manager.retry(task.taskId)
+    expect(h.directEngines[0].retryCalls).toBe(1)
+    expect(retried.outputPath).toBe(`/downloads/抖音_${awemeId}.mp4`)
+  })
+
+  it('rejects unsupported Douyin links before creating a task', () => {
+    const h = createHarness()
+    expect(() => h.manager.submit({ kind: 'douyin', url: 'https://www.douyin.com/user/MS4wLjABAAAA' }))
+      .toThrow('仅支持抖音视频分享链接')
+    expect(h.directEngines).toHaveLength(0)
   })
   it('returns an inspecting snapshot on submit and broadcasts it', async () => {
     const pending = deferred<HlsInspection>()
