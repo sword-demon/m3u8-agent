@@ -3,6 +3,7 @@
 ### Features
 - Download WeChat Channels videos from short links, preview links, or share text. Each link creates a separate download task and saves an MP4 for in-app playback.
 - Use the third-party resolver by default. It sends the share link to `v.mtotech.com` without a Cookie. Yuanbao remains available as an explicit per-task option with a user-supplied Cookie.
+- Re-download the macOS arm64 DMG from GitHub Release and verify its SHA-256 and DMG checksum. After installation, confirm third-party resolution is selected by default, the request contains no Cookie, the 1,450,465-byte MP4 completes, and in-app playback reaches the end with 303 decoded frames.
 
 ### Fixes
 - Disable session cookies and HTTP caching for Channels requests. Send the manually supplied Yuanbao Cookie only to Yuanbao.
