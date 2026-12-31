@@ -5,7 +5,7 @@
   "description": "Desktop video downloader for HLS, X/Twitter, WeChat Channels, and Douyin",
   "main": "./out/main/index.js",
   "author": "m3u8-agent",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.1",
   "private": true,
   "scripts": {
     "dev": "electron-vite dev",
