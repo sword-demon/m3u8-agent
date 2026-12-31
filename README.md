@@ -1,5 +1,7 @@
 # StreamQuay
 
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-blue)](./LICENSE)
+
 StreamQuay 是面向 macOS 和 Windows 的桌面视频下载工具，支持 HLS 检查与预览、MP4 导出，以及 X/Twitter 公开推文视频、微信视频号分享视频和抖音分享视频下载。基于 Electron、Vue 3 和 TypeScript。
 
 **官网**：<https://ai-note.wjstar.top/streamquay> —— 最新版本、安装包下载与使用说明。
