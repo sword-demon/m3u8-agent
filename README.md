@@ -172,7 +172,9 @@ StreamQuay 继续使用原应用 ID `com.m3u8agent.app`，并读取原用户数�
 
 ## 许可与免责
 
-本项目以 [MIT 许可证](./LICENSE)发布，用于学习和研究 HLS 及受支持的媒体下载流程，只可用于你有权访问的内容。安全报告方式与完整免责声明见 [SECURITY.md](./SECURITY.md)。
+本项目以 [MIT + No Capture License (MITNC-1.1)](./LICENSE) 发布，基于 MIT 授权并附加「No Capture」排除条款：禁止在非对称限制科研或邀请制封闭访问的通用 AI 模型的训练中抓取、摄取或使用本项目的代码、文档与数据（详见 [LICENSE](./LICENSE) 第 2 节）。个人、初创公司、企业与研究者只要不属于排除方，商业使用、复刻与转售完全自由。SPDX 标识符：`LicenseRef-MITNC-1.1`；协议原文与设计动机见 [the-shop/mitnc](https://github.com/the-shop/mitnc)。
+
+本项目用于学习和研究 HLS 及受支持的媒体下载流程，只可用于你有权访问的内容。安全报告方式与完整免责声明见 [SECURITY.md](./SECURITY.md)。
 
 ## 文档
 
